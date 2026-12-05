@@ -18,7 +18,7 @@ rm -rf "$B/tools/databuilder/win"
 bad=$(cd "$B" && find tools vm -type f \( -iname '*.g[a-z][a-z]' -o -iname '*.gab' -o -iname '*.dds' -o -iname '*.tga' -o -iname '*.nif' -o -iname '*.pkl' \
       -o -iname '*.npy' -o -iname '*.sdf' -o -iname '*.wav' -o -iname '*.mp4' -o -iname '*.jpg' -o -iname '*.png' -o -iname '*.fsb' -o -iname '*.dat' \) | sort)
 if [ -n "$bad" ]; then echo "NOT CLEAN:"; echo "$bad"; exit 1; fi
-for f in tools/databuilder/extract.py tools/databuilder/datarc.py tools/databuilder/extract_list.txt tools/databuilder/check/extract_ref.txt; do
+for f in tools/databuilder/extract.py tools/databuilder/datarc.py tools/databuilder/extract_list.txt tools/databuilder/extract_alt.txt tools/databuilder/known_good_2017-08.sha256 tools/databuilder/check/extract_ref.txt; do
   [ -s "$B/$f" ] || { echo "missing $f"; exit 1; }
 done
 W="$B/tools/databuilder/bin/win64"; mkdir -p "$W"
@@ -32,6 +32,7 @@ x86_64-w64-mingw32-strip "$W"/*.exe "$W"/*.dll
 for f in "$OLDW"/*; do n="$(basename "$f")"; [ -e "$W/$n" ] || case "$n" in *.txt) cp "$f" "$W/";; *) echo "the old package had $n and today's tools do not build it"; exit 1;; esac; done
 rm -rf "$OLDW"
 grep -q introrender.exe "$W/README.txt" 2>/dev/null || sed -i 's/navedges.exe, navgen.exe\r\{0,1\}$/navedges.exe, navgen.exe, glz.exe, vmvis.exe, introrender.exe/' "$W/README.txt"   # (b119: the list of our own tools)
+grep -q clipopen.exe "$W/README.txt" 2>/dev/null || sed -i 's/introrender.exe/introrender.exe, clipopen.exe/' "$W/README.txt"   # (b126)
 crlf "$R/tools/databuilder/win/Build GITS data.bat" "$B/Build GITS data.bat"
 crlf "$R/tools/databuilder/win/README.txt" "$B/README.txt"
 crlf "$R/tools/databuilder/win/README_FIRST.txt" "$B/README_FIRST.txt"

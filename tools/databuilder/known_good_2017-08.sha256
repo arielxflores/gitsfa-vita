@@ -1,0 +1,29 @@
+# b130: the data files that come out otherwise when built from the August 2017 build of the game (the current Steam
+# download, GitHub #2 / #3: extract_alt.txt) - build_data.py takes either hash; "~" lines as in known_good.sha256
+69280da43706be2c7782361313cef171f72da6115b6b3fd4a834597ce7e8c030  chr_reiko.gvm
+74865866a465dd21abe8f164660108880746cdedd37d0b19054dae556a5c730a  chr_reiko_hi.gvm
+9a66b3eff3bc04a03c0f27b2ac25f160e6cd9be356dafda7dd5847cd95ccf389  chr_reiko_a_camo.gvm
+fd03ba9bf8e5d22560d812a6f15d2f9f9c57fd9d5c3f47994ea8de33960877c9  chr_togusa_ordinary_hi.gvm
+4088ef2cec5bc6c154c5ba7ade9e776f3246ec7d93fbd921ee027f907e38dfb0  chr_togusa_ordinary03_hi.gvm
+ad2df49116af0476c7fb8e3ba71dd8151ae0a2e56ef6a12599358a696fcc4234  vm_knife.gvm
+0949d96aef1f89582f9c5355cc5999657c513f786d0102316f87548f0619e41e  vm_knife_cy.gvm
+9aa9423202944eca9ebc11f66edf59ba4c2c4fd6a5c2d07c8c91ec7553cd85ae  vm_kriss.gvm
+2a9f10f917d8c2aa90a530bbe5581d33c3d412f8100a59de1757e0864f9b90cc  vm_kriss.gfp
+133aa8487a71821ace6ed9b7765777e61aa618c7dd73d091ca2bef3b319088c8  ovl.ghud
+35d5e72aa255bb145582a98c67ceb9700bfdc82c0d647f8cb19529b8337fa843  events.gev
+8a0920732f0d83ac8a37e740bd9b744d3d55fd23fc985d0b4e8733eb1fd4a2d2  chr_skins.txt
+9c4e37eefae21efc6651b0542885976022df3454e1dff912537c500c6d031313  chr_hi.txt
+9a7a2c2e7d3d9f83e1bc9397f29927e9cbce2da38c738222bc6b805fbe141d4a  chr_gog.txt
+119e26947e4447b2ee3cb1743a7f19c5d8046aee72539d202ade98be65750830  chr_borma_summer.gvm
+8ea2480957bb360cb4a9a1c063fec97b09d6c60aefde751072d23e3eb94c4e36  chr_maven_summer.gvm
+2ddb5ddc35d97fedc5a7580371db999661bf16670de60647d828256f607e3f6e  chr_togusa_summer.gvm
+af7cbdcc28aff54b95ac2bf6139479137ae8f542fdc328223fcf12270ddcb515  chr_motoko_ordinary04.gvm
+194b05a71f9bfdd62c5109b3bf5844c3ea615c77c7f7f91f3108b26f52d45f43  chr_motoko_ordinary04_hi.gvm
+83e4ffd1fc64185251d34d05aa168c9c4b264151b2daa93d45b49de06fe5ccd1  sfx_0.gsnd
+~ chr_og_m.gab size 47414231 923320
+# b138 (the user's Windows run on the August build, 2026-12-05): the three Elimination files - the same spawns, zones and safe
+# points; the same barrier quads in another order (Urban, Ghost Storage: the re-exported SafeZone_out.nif lists them from
+# another one) or 0.0002 apart (Port); the engine only counts the barriers (elim.h)
+6ace486e502cbd126576036914055dea186c0236e1f7f67b3df62d75bafc7c5a  ghost_storage.gelim
+42bd702c48a4709c057693635501db018f82d120c4cc3a1d0d6031cb5bdc6b52  port.gelim
+87acf014214647195225929a607c6a83577bf54de585deed7741f0c71a97d56b  urban.gelim

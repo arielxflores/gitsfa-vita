@@ -12,6 +12,7 @@ H="$(cd "$(dirname "$0")" && pwd)"; MODE="${1:-asan}"; O="${2:-${TMPDIR:-/tmp}/h
 nice -n "${HG_NICE:-15}" bash "$H/build.sh" "$MODE"   # (long jobs at nice 15: the emulators on this machine come first)
 rm -rf "$O"; mkdir -p "$O"; touch "$O/autoplay"; [ -n "$START" ] && echo "$START" > "$O/tourstart.txt"; [ -n "${TOURCHR:-}" ] && echo "$TOURCHR" > "$O/tourchr.txt"   # (b76: TOURCHR=0 Batou on every map)
 for s_ in ${HG_SWITCHES:-}; do touch "$O/$s_"; done   # (b80: test switch files, e.g. HG_SWITCHES="skinview decapdemo")
+[ -n "${TUTPROG:-}" ] && echo "$TUTPROG" > "$O/tutprog.txt"   # (b131: TUTPROG=2 goes straight to Combat Training)
 cd "$O"
 export HG_OUT="$O" HG_MAX_FRAMES="$MAXF"
 export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0:halt_on_error=0:detect_stack_use_after_return=1}" UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1}"

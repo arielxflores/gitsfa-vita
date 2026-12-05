@@ -43,7 +43,7 @@
 ~  tut_v5.mp4 video 512x288 359
 ~  tut_v6.mp4 video 512x288 1312
 ~  vm_870.gfp gfp 7 44835
-~  vm_acr.gfp gfp 13 29874
+~  vm_acr.gfp gfp 14 29196
 ~  vm_ak47.gfp gfp 19 38784
 ~  vm_arx160.gfp gfp 12 45807
 ~  vm_axe.gfp gfp 3 48630
@@ -59,14 +59,14 @@
 ~  vm_kacpdw.gfp gfp 12 32046
 ~  vm_kcz85.gfp gfp 3 45435
 ~  vm_knife.gfp gfp 3 0
-~  vm_kriss.gfp gfp 10 32616
+~  vm_kriss.gfp gfp 11 32394
 ~  vm_ksg.gfp gfp 9 41955
-~  vm_l118.gfp gfp 13 42198
+~  vm_l118.gfp gfp 14 41766
 ~  vm_l86.gfp gfp 12 30711
 ~  vm_m2008.gfp gfp 3 44547
-~  vm_m249.gfp gfp 9 46050
-~  vm_m4a1.gfp gfp 11 33813
-~  vm_m4a1rd.gfp gfp 14 34110
+~  vm_m249.gfp gfp 10 28224
+~  vm_m4a1.gfp gfp 12 33786
+~  vm_m4a1rd.gfp gfp 15 34083
 ~  vm_m67.gfp gfp 4 0
 ~  vm_m99d.gfp gfp 14 40230
 ~  vm_mag44.gfp gfp 3 43128
@@ -74,14 +74,15 @@
 ~  vm_mg33.gfp gfp 10 22695
 ~  vm_mg36.gfp gfp 13 29679
 ~  vm_mm200.gfp gfp 14 55989
-~  vm_mp5.gfp gfp 10 32364
+~  vm_mp5.gfp gfp 11 32154
 ~  vm_mp5k.gfp gfp 11 49869
 ~  vm_mpx.gfp gfp 12 44472
+~  vm_mpx.gvm size 47564d31 3883320
 ~  vm_p226.gfp gfp 3 46068
 ~  vm_p90.gfp gfp 10 32265
 ~  vm_pp2000.gfp gfp 12 46659
 ~  vm_sa50.gfp gfp 15 33912
-~  vm_scar.gfp gfp 15 32580
+~  vm_scar.gfp gfp 16 32049
 ~  vm_seburom5.gfp gfp 3 33585
 ~  vm_seburomg.gfp gfp 10 46500
 ~  vm_seburosr.gfp gfp 15 43308
@@ -607,7 +608,7 @@ cfab9eb89fa3a36ceb6c85b96db7c53bb47c5dc603e1e0d9f8d4581f73ab7cdb  vm_870.gvm
 ced20a24f41297ab749e0a0776c2d06a65f1bab82e91bfd16def3a553c520ace  vm_acr.gfp
 7f561e6c7dc15a4253a392cd359dafc19fdbc556a84c6f5e4b92aa9cb89521a2  vm_acr.gvm
 408f833697f0aa4945626ec1da500d0c3cd40529b9d8a021755ef1ff54af9670  vm_ak47.gfp
-acc8f6a0a42425031ca445140a317f77fef51f5ecfef167d6943dcd22847f858  vm_ak47.gvm
+2b2be1bd47f1df964a6ab5f974eb89345aad4b9cd132437aa963c2bfdfa4520c  vm_ak47.gvm
 e06e27ae9d4d050acee697fdeb675ecc243245bc6a22565013963de743fea946  vm_armlauncher.gvm
 3620f025170c7efaddab6001e0578350d75ff0ae5cec749f4d2e867cdd8ea952  vm_arx160.gfp
 832706c4c062401a6f1fc8747d1ed0925fee15a063fde47a6be8a57e52f99d05  vm_arx160.gvm
@@ -762,7 +763,7 @@ d8e9215440644a4fe48be444df207c09035afe23ef1d02e15b7eb89a67bfe4be  w3_sta12.gvm
 b1384a191bcb71285b3ec2d61c003047870427bb1e30f1a7c3ef7bf7232a24c0  w3_uss12.gvm
 6181c2b355b7f1c287fe9834ef38c35633d50753d5a6252583d306c50aa87af2  w3_ws2088.gvm
 cb6f95c27b336406cb94050dd0c928918871031ff55eb04e906974f110b75f94  w3_x95r.gvm
-84161b70fd225e0f6d410b7fe558dab845e0df5e7c9961385290c14533733cd9  weapons.txt
+5f25a77779d74fc003015de03b14a6552e346501c2cb3baecd049e64dd3086ce  weapons.txt
 1215b68d1e6fd0d7afcd0b146fb26fcbe2a65779104167c9ec1e5e806bfb1c97  wpn_inspect.txt
 4de3d92d9f1db675f68f9badd7240b717b53555334515e204de0789c83c7e5b2  wpn_snd.txt
 1f42d0043384b4c91275820cc070a91c4fae196e45541ca54868ab5c5ef64160  zioplant.gchk
@@ -774,3 +775,38 @@ e49bcb848c2374d798abd1cab54e953b42e287038ea0aeb667a7d6f8a57848d3  zioplant.gmap
 43694a8003ea77f8bc942c4a57a45b75aeaa8014bc94c6eef40aa90c98467154  zioplant.gmm
 1cd201cf40df1cd499116febf2d4cd87303b7d2b8599dac57610808e15e1e67d  zioplant.gnav
 c0b93043b5b675047f78e1451d0d603475aa1c9fc973b633e0eb17a96f2ee126  zioplant.gsky
+# b126: <map>.gclip (tools/clipopen.c: the player walls that stop no bullet) - the hash from the reference maps, and their kind and size (b132: version 2, the caps: 4 bytes + 8 a cap more)
+9d13979e4f3b766c9a2f5b2c5e495ae5f0008a8e962ae6f928b8f25309f99531  downtown.gclip
+ec1f309f06d67cf363f312d478c884553ea1061d798b0e4fcdb22e733d570b78  berutalube.gclip
+26dfb12cad8b9ce9871d472c4c8e365de4ef3effded79ab551c2e766d9bd6bb1  ecenter.gclip
+5e6ac12102d1e0b1dd967b66bf809c0b60f9650f0003bc6f82adc55a0990ac10  ghost_storage.gclip
+e4e4ec41fda66ae97d47ef5a3715889723cf669ca2df0521325715856aa20008  headquarter.gclip
+bb452eb82f24daee438e7bd471f37ab63fd30961b15a5831e25c89d4ad703806  port.gclip
+048764dd9b1db7253b80e0d9b80b0b300d97d363b0aa0bb2e837aabc9f31b007  pss9.gclip
+f4e32ec569ce0c421037fd778c0eac5b4b66432d5a1b392e30e5a00b880a45b6  ruinednight.gclip
+136cf2303f1d8b099d5a8fc1379102ce178f0f0c1f8672a29863446a58e043ae  ruinedtokyo.gclip
+4650907d164733e5a4caa9a397b22e8d79d3124668e3053f120b1dfe802b5eba  trainstation.gclip
+2cfa756ae25fd4420aa37545c50b7d2a8dba34d41773d7334b17782d4b36925a  underground.gclip
+e62224846f23ed7c42c06dd9c515b694df1f4695f1c4ac54cf6f543793f59aab  urban.gclip
+fa872d847076dc0b364b2a2c1a257f3ec62282d35dc324024bbd3ccadcc0ff2b  zioplant.gclip
+8f7fb78ebb40ee8f7799acdc0ece97239cce82c28bcbef0fd878812e16346f03  shooting.gclip
+8efc8c5c0006f184e85f8342aebe9df44c70e5e23da8865a2beccf9cc795ba2b  tutorial.gclip
+8ffc5fbba9472e103e3a3157921047c78bbf0b7741792ade2e07426bad77d116  tutorial2.gclip
+dc1aa4122efdb4e2fdb94c631f9392a7f47d1190dacf84119be3a4fa19e7ac7a  tutorial3.gclip
+~  downtown.gclip size 47434c50 6784
+~  berutalube.gclip size 47434c50 15424
+~  ecenter.gclip size 47434c50 19172
+~  ghost_storage.gclip size 47434c50 5540
+~  headquarter.gclip size 47434c50 11896
+~  port.gclip size 47434c50 3284
+~  pss9.gclip size 47434c50 4816
+~  ruinednight.gclip size 47434c50 9996
+~  ruinedtokyo.gclip size 47434c50 25168
+~  trainstation.gclip size 47434c50 18192
+~  underground.gclip size 47434c50 20272
+~  urban.gclip size 47434c50 4264
+~  zioplant.gclip size 47434c50 5196
+~  shooting.gclip size 47434c50 264
+~  tutorial.gclip size 47434c50 1272
+~  tutorial2.gclip size 47434c50 1232
+~  tutorial3.gclip size 47434c50 356

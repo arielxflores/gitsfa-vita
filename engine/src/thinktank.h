@@ -155,9 +155,15 @@ static const float *tk_a_muzzle, *tk_a_gren, *tk_a_eye, *tk_a_tag, *tk_a_smoke;
 static float tk_targeted_t;                         // > 0: an enemy tank aims at the local player
 static int tk_stat_skinned;
 enum { TC_IDLE, TC_IDLE2, TC_WALK, TC_WALK_B, TC_WALK_L, TC_WALK_R, TC_RUN, TC_TURN_L, TC_TURN_R, TC_FIRE_START, TC_FIRE_LOOP, TC_FIRE_END,
-	TC_GREN, TC_DMG, TC_DMG_CRIT, TC_DESTROY, TC_STUN_START, TC_STUN_LOOP, TC_STUN_END, TC_FALL, TC_LAND, TC_DANCE, TC_N };
+	TC_GREN, TC_DMG, TC_DMG_CRIT, TC_DESTROY, TC_STUN_START, TC_STUN_LOOP, TC_STUN_END, TC_FALL, TC_LAND, TC_DANCE, TC_JUMP, TC_N };   // (b131: TC_JUMP for driving)
 static const char *const TK_CLIP_NAME[TC_N] = { "idle", "idle2", "walk_f", "walk_b", "walk_l", "walk_r", "run", "turn_l", "turn_r", "fire_start",
-	"fire_loop", "fire_end", "gren", "dmg", "dmg_crit", "destroy", "stun_start", "stun_loop", "stun_end", "fall", "land", "dance" };
+	"fire_loop", "fire_end", "gren", "dmg", "dmg_crit", "destroy", "stun_start", "stun_loop", "stun_end", "fall", "land", "dance", "jump" };
+// b131 (player request: "control and navigate tachikomas using the game's data files"): the local player can drive his own
+// Think Tank (tk_drive_* below). main.c fills tk_din every frame while he is in it; tk_drv = that tank (-1: on foot)
+typedef struct { float mx, my, yaw; int fire, gren, jump, sprint; V3 aim_pt; } TkDriveIn;
+static TkDriveIn tk_din; static int tk_drv = -1;
+static int tk_drv_out; static V3 tk_drv_out_at;     // the tank was destroyed under him: main.c puts him out at tk_drv_out_at
+static float tk_drv_gcd, tk_drv_loop_t; static int tk_drv_moving, tk_drv_air, tk_drv_shots, tk_drv_hits;
 
 // ---------------------------------------------------------------- small helpers
 static float tk_frand(void) { return (rand() % 10001) / 10000.f; }
@@ -319,7 +325,7 @@ static void tkp_apply(int i) {
 // ---------------------------------------------------------------- spawning
 static void tk_free_slot(Tank *k) { if (k->an.m) anim_free(&k->an); if (k->cs.ok) cskin_free(&k->cs); memset(k, 0, sizeof(*k)); }
 __attribute__((unused)) static void tk_remove(int i) { if (i >= 0 && i < TK_MAX) tk_free_slot(&tk[i]); }
-static void tk_clear(void) { for (int i = 0; i < TK_MAX; i++) tk_free_slot(&tk[i]); memset(tk_gren, 0, sizeof(tk_gren)); tk_targeted_t = 0; tk_nav_cur = -1; tk_tut_mode = 0; }
+static void tk_clear(void) { for (int i = 0; i < TK_MAX; i++) tk_free_slot(&tk[i]); memset(tk_gren, 0, sizeof(tk_gren)); tk_targeted_t = 0; tk_nav_cur = -1; tk_tut_mode = 0; tk_drv = -1; tk_drv_out = 0; }
 static int tk_spawn(V3 pos, float yaw, int team, int owner, const char *owner_name, const char *tank_name, int flags) {
 	if (tk_ok <= 0) return -1;
 	int i = -1; for (int k = 0; k < TK_MAX; k++) if (tk[k].state == TK_OFF) { i = k; break; }
@@ -343,6 +349,7 @@ static int tk_spawn(V3 pos, float yaw, int team, int owner, const char *owner_na
 
 // ---------------------------------------------------------------- damage
 static int tk_ray_eye;   // set by tk_ray*: the ray hit the ocular sensor; the next SKD_BULLET tk_damage uses it
+static V3 tk_drive_exit(void);   // b131 (below)
 static void tk_die(int i, int attacker) {   // destroyed (the host's damage; a client: the host's state)
 	Tank *k = &tk[i];
 	k->hp = 0; k->state = TK_DEAD; k->t = 0; k->firing = 0; k->laser = 0; k->hacker = -1; k->killed_by = attacker;
@@ -352,6 +359,7 @@ static void tk_die(int i, int attacker) {   // destroyed (the host's damage; a c
 	// grenade's that climbs (a second, higher one 0.12 s later: tk_update), dark debris and smoke; the wreck is left lying
 	fx_scale = 1.7f; fx_explosion(&c.x, up); fx_scale = 1; { V3 g = v3(c.x, c.y, k->floor_z + 4); fx_scorch(&g.x, up); }
 	k->boom2 = 0; tk_slow_t = 6.0f;
+	if (i == tk_drv) { tk_drv_out_at = tk_drive_exit(); tk_drv_out = 1; }   // b131: destroyed while the player drives it: he gets out beside the wreck
 	tk_snd("tachi_exp", c, 0.65f, 12000); tk_voice("tachi_death_", c, 0.9f);
 	tk_event(i, TKE_DESTROYED, attacker);
 }
@@ -364,7 +372,7 @@ static int tk_damage(int i, float dmg, int attacker, V3 p, V3 dir, int kind) {
 	if (eye && mul < TK_EYE_MUL) mul = TK_EYE_MUL;   // the ocular sensor
 	if (!tk_mirror) k->hp -= dmg * mul; k->since_hit = 0; k->hit_flash = 1;
 	int h = k->hit_n++ & 3; k->hit_pt[h] = p; k->hit_t[h] = 0.35f;
-	if (k->dmg_snd_cd <= 0) { tk_snd("tachi_hit_", p, 0.45f, 6000); k->dmg_snd_cd = 0.12f; }
+	if (k->dmg_snd_cd <= 0) { if (i == tk_drv) play("fp_tachi_dmg_bullet_", 160); else tk_snd("tachi_hit_", p, 0.45f, 6000); k->dmg_snd_cd = i == tk_drv ? 0.25f : 0.12f; }   // (b131: the driver hears the cockpit's hits)
 	(void)dir;
 	if (attacker >= 0 && k->tgt < 0 && k->state == TK_LIVE) { k->tgt = attacker; k->see_t = 0; }   // turn on whoever shoots it
 	if (k->hp <= 0 && !tk_mirror) { tk_die(i, attacker); return 1; }
@@ -595,6 +603,86 @@ static void tk_puppet(Tank *k, Model *M, float dt) {
 	if (hs > 60) { k->step_d += hs * dt; if (k->step_d > (hs > 420 ? 170 : 130)) { k->step_d = 0; tk_snd("tachi_foot_0", k->pl.pos, 0.2f, 5000); } }
 	k->floor_z = k->pl.pos.z;
 }
+// ---------------------------------------------------------------- b131: driving My Think Tank
+// (player request: "control and navigate tachikomas using the game's data files"). The game's data has the driving: the tank's
+// own clips for every move (walk_f / walk_b / walk_l / walk_r / run / turn / jump / fall / land / fire_* / gren, GIS_tachikoma
+// .nmb) and the cockpit's sounds in sac.fev (fp_tachi_boarding, fp_tachi_gatling_ready / fp_tachi_fire_loop_01 /
+// fp_tachi_gatling_end, fp_tachi_canon_shot_02, fp_tachi_jump01-02 / fp_tachi_land01-02, fp_tachi_dmg_bullet_01-10) with the
+// legs' tachi_drive_accel / loop / off and tachi_brake. Only the player's own tank (owner 0, still on his side), offline and as
+// the host (a client shows the host's tanks: tk_mirror). The camera, the inputs and the HUD are main.c's (tkd_*).
+#define TK_DRV_REACH 420.0f     // cm from the tank's middle to get in
+#define TK_DRV_GCD 4.5f         // the grenade launcher's reload while driving (the brain: TK_GREN_CD + 0..4 s)
+#define TK_DRV_TURN 2.6f        // rad/s the body turns after the camera (the brain: 1.9)
+static int tk_drive_near(V3 p) {   // the tank the local player could get into from p (-1: none)
+	if (tk_mirror || tk_drv >= 0) return -1;
+	for (int i = 0; i < TK_MAX; i++) { const Tank *k = &tk[i]; if (k->state != TK_LIVE || k->owner != 0 || k->team != tk_local_team || k->hacker >= 0) continue;
+		V3 e = vsub(k->pl.pos, p); if (e.x * e.x + e.y * e.y < TK_DRV_REACH * TK_DRV_REACH && fabsf(e.z) < 250) return i; }
+	return -1;
+}
+static void tk_drive_enter(int i) {
+	if (i < 0 || i >= TK_MAX || tk[i].state != TK_LIVE) return;
+	Tank *k = &tk[i]; tk_drv = i; tk_drv_out = 0; tk_drv_gcd = 0; tk_drv_loop_t = 0; tk_drv_moving = 0; tk_drv_air = 0;
+	if (k->firing) { k->firing = 0; anim_play(&k->an, tk_cl[TC_FIRE_END], 0.1f, 0.2f, 0); }
+	k->tgt = -1; k->laser = 0; k->npath = k->ipath = 0; k->has_goal = 0; k->nav_pend = 0; k->base = TC_IDLE; anim_set_base(&k->an, tk_cl[TC_IDLE], 0.2f, 0);
+	memset(&tk_din, 0, sizeof(tk_din)); tk_din.yaw = k->pl.yaw; tk_din.aim_pt = k->eye;
+	play("fp_tachi_boarding", 200);
+}
+static V3 tk_drive_exit(void) {   // out beside the tank: the first free spot left, right, behind, in front
+	V3 out = tk_pl ? tk_pl->pos : v3(0, 0, 0); if (tk_drv < 0) return out;
+	Tank *k = &tk[tk_drv]; float c = cosf(k->pl.yaw), s = sinf(k->pl.yaw);
+	static const float D[6][2] = { { 0, 1 }, { 0, -1 }, { -1, 0 }, { 1, 0 }, { -0.7f, 0.7f }, { -0.7f, -0.7f } };   // (forward, left)
+	out = v3(k->pl.pos.x, k->pl.pos.y, k->pl.pos.z + 10);
+	for (int t = 0; t < 6; t++) { float f = D[t][0] * 230, l = D[t][1] * 230; V3 q = v3(k->pl.pos.x + c * f - s * l, k->pl.pos.y + s * f + c * l, k->pl.pos.z + 10);
+		if (!body_blocked(q, P_HEIGHT * 0.9f, 1.0f) && bot_los(v3(k->pl.pos.x, k->pl.pos.y, k->pl.pos.z + 120), v3(q.x, q.y, q.z + 120))) { out = q; break; } }
+	if (k->firing) { k->firing = 0; anim_play(&k->an, tk_cl[TC_FIRE_END], 0.1f, 0.2f, 0); k->base = TC_IDLE; anim_set_base(&k->an, tk_cl[TC_IDLE], 0.2f, 0); }
+	k->think_t = 0; tk_drv = -1; play("fp_tachi_boarding", 200); if (tk_drv_moving) play("tachi_drive_off", 150); tk_drv_moving = 0;
+	return out;
+}
+// the driver's gatling: a real ray to the crosshair's point (the brain's rounds are rolled against its target instead)
+static void tk_drive_round(Tank *k, int i) {
+	V3 from = k->muzzle, d = vsub(tk_din.aim_pt, from); float L = sqrtf(vdot(d, d)) + 1; d = vmul(d, 1 / L);
+	const float spread = 0.012f; V3 side = v3(-d.y, d.x, 0);
+	V3 dd = vadd(d, vadd(vmul(side, (tk_frand() - 0.5f) * 2 * spread), v3(0, 0, (tk_frand() - 0.5f) * spread * 1.4f))); dd = vmul(dd, 1 / sqrtf(vdot(dd, dd)));
+	int mat = 0; V3 n; float wall = raycast(from, dd, 9000, &mat, &n), bt = wall > 0 ? wall : 9000; int best = -1;
+	if (tk_w) for (int a = 0; a < tk_w->n_actors(); a++) { if (a == 0 || !tk_w->alive(a) || tk_actor_team(a) == k->team) continue;
+		V3 f = tk_w->pos(a), p0 = v3(f.x, f.y, f.z + 20), ax = v3(0, 0, 145), w0 = vsub(from, p0);   // an operator: a capsule 1.65 m tall, 32 cm round
+		float b = vdot(dd, ax), c = vdot(ax, ax), e = vdot(dd, w0), g = vdot(ax, w0), den = c - b * b;
+		float s = den > 1e-3f ? (g - b * e) / den : 0; s = s < 0 ? 0 : s > 1 ? 1 : s; float t = b * s - e;
+		if (t <= 0 || t >= bt) continue;
+		V3 q = vsub(vadd(from, vmul(dd, t)), vadd(p0, vmul(ax, s))); if (vdot(q, q) < 32.f * 32.f) { bt = t; best = a; } }
+	float tt = 0; int tank = tk_ray_team(from, dd, bt, &tt, k->team);   // an enemy tank in front of all that
+	V3 end = vadd(from, vmul(dd, tank >= 0 ? tt : bt));
+	tk_drv_shots++;
+	if (tank >= 0) { tk_drv_hits++; tk_damage(tank, TK_GUN_DMG * 2 * k->dmg_mul, 0, end, dd, SKD_BULLET); fx_impact_nodecal(2, &end.x, &n.x, NULL); }
+	else if (best >= 0) { tk_drv_hits++;
+		if (tk_w->damage(best, TK_GUN_DMG * k->dmg_mul, 0, SKD_MELEE)) { tk_event(i, TKE_KILL, best); if (k->voice_cd <= 0) { tk_voice("tachi_killenemy_", k->eye, 0.8f); k->voice_cd = 5; } }
+		else k->assist_by = best; }
+	else if (wall > 0) fx_impact(mat, &end.x, &n.x, &dd.x);
+	fx_muzzle_3p(&from.x, &dd.x); if (k->shot_cd <= 0) { fx_tracer(&from.x, &end.x); k->shot_cd = 0.05f; }
+}
+// the frame's moves from the driver's inputs (in place of tk_think and the brain): where it goes, the gun, the launcher
+static void tk_drive_step(Tank *k, int i, Model *M, float dt, float *mx, float *my, int *sprint, int *jump, float *want_yaw) {
+	*want_yaw = tk_din.yaw;
+	// the stick moves it where the camera looks while the body turns after it: the world direction in the body's axes
+	float cy = cosf(tk_din.yaw), sy = sinf(tk_din.yaw), wx = cy * tk_din.my + sy * tk_din.mx, wy = sy * tk_din.my - cy * tk_din.mx;
+	float cb = cosf(k->pl.yaw), sb = sinf(k->pl.yaw); *my = wx * cb + wy * sb; *mx = wx * sb - wy * cb;   // (forward = (cos, sin), right = (sin, -cos))
+	*sprint = tk_din.sprint && *my > 0.3f;
+	*jump = tk_din.jump && k->pl.grounded;
+	if (*jump) { anim_play(&k->an, tk_cl[TC_JUMP], 0.05f, 0.2f, 0); play("fp_tachi_jump0", 190); }
+	k->aim_pt = tk_din.aim_pt; k->laser = 0; k->tgt = -1;
+	// the gatling: fire_start (it spins up), rounds in fire_loop, fire_end - the cockpit's own sounds
+	if (tk_din.fire && !k->firing) { k->firing = 1; k->burst_t = 0; tk_drv_loop_t = 0; anim_play(&k->an, tk_cl[TC_FIRE_START], 0.1f, 0.05f, 0); play("fp_tachi_gatling_ready", 190); }
+	else if (!tk_din.fire && k->firing) { k->firing = 0; anim_play(&k->an, tk_cl[TC_FIRE_END], 0.1f, 0.2f, 0); k->base = -1; play("fp_tachi_gatling_end", 190); }
+	if (k->firing) { k->burst_t += dt; float start = model_clip_len(M, tk_cl[TC_FIRE_START]) * 0.6f;
+		if (k->burst_t > start) {
+			if (k->base != TC_FIRE_LOOP) { k->base = TC_FIRE_LOOP; anim_set_base(&k->an, tk_cl[TC_FIRE_LOOP], 0.1f, 0); }
+			float r0 = (k->burst_t - dt - start) * TK_GUN_RATE, r1 = (k->burst_t - start) * TK_GUN_RATE; if (r0 < 0) r0 = 0;
+			for (int s = (int)r0; s < (int)r1; s++) tk_drive_round(k, i);
+			if ((tk_drv_loop_t -= dt) <= 0) { play("fp_tachi_fire_loop_01", 175); tk_drv_loop_t = 3.2f; } } }   // (the loop sample is 3.35 s)
+	// the grenade launcher, at the crosshair's point
+	if (tk_drv_gcd > 0) tk_drv_gcd -= dt;
+	if (tk_din.gren && tk_drv_gcd <= 0) { tk_drv_gcd = TK_DRV_GCD; k->last_seen = tk_din.aim_pt; anim_play(&k->an, tk_cl[TC_GREN], 0.1f, 0.2f, 0); tk_gren_fire(k, i); play("fp_tachi_canon_shot_02", 200); }
+}
 static void tk_update(float dt) {
 	if (tk_ok <= 0) return;
 	if (tk_targeted_t > 0) tk_targeted_t -= dt;
@@ -607,7 +695,7 @@ static void tk_update(float dt) {
 		for (int h = 0; h < 4; h++) if (k->hit_t[h] > 0) k->hit_t[h] -= dt;
 		k->done_t += dt; k->succ_t += dt;
 		if (k->hack_hold_t > 0) { k->hack_hold_t -= dt; if (k->hack_hold_t <= 0) { k->hack_hold = 0; k->hold_actor = -1; } }
-		float mx = 0, my = 0; int sprint = 0; float want_yaw = k->pl.yaw; int turning = 0;
+		float mx = 0, my = 0; int sprint = 0, djump = 0; float want_yaw = k->pl.yaw; int turning = 0;
 		if (k->state == TK_DROP) {   // the call-in: falls, lands with a thud
 			float f = k->t / TK_DROP_T; k->drop_z = 1400 * (1 - f * f); if (k->drop_z < 0) k->drop_z = 0;
 			if (k->t >= TK_DROP_T) { k->state = TK_LIVE; k->t = 0; k->drop_z = 0; anim_play(&k->an, tk_cl[TC_LAND], 0.02f, 0.25f, 0); k->base = TC_IDLE; anim_set_base(&k->an, tk_cl[TC_IDLE], 0.2f, 0);
@@ -625,7 +713,8 @@ static void tk_update(float dt) {
 			if (!k->def && !(k->flags & TKF_NORESTORE) && (k->open_t += dt) >= TK_OPEN_T) {   // not destroyed in time: the defences come back
 				k->def = 1; k->open_t = 0; tk_snd("tachi_stun_end", k->sph[0], 0.3f, 8000); tk_voice("tachi_teamsuccess_", k->sph[0], 0.6f); tk_event(i, TKE_RESTORED, k->last_hacker); }
 			if (k->def && !(k->flags & TKF_NOREGEN) && k->since_hit > TK_REGEN_AFTER && k->hp < k->hpmax) { k->hp += TK_REGEN * dt; if (k->hp > k->hpmax) k->hp = k->hpmax; }
-			if (!(k->flags & TKF_NOAI)) {
+			if (i == tk_drv) tk_drive_step(k, i, M, dt, &mx, &my, &sprint, &djump, &want_yaw);   // b131: the player drives it
+			else if (!(k->flags & TKF_NOAI)) {
 				k->think_t -= dt; if (k->think_t <= 0) { k->think_t = 0.2f + tk_frand() * 0.1f; tk_think(i); }
 				int engage = k->tgt >= 0 && tk_target_alive(k->tgt) && tk_actor_team(k->tgt) != k->team;
 				if (engage) {
@@ -682,21 +771,33 @@ static void tk_update(float dt) {
 				float cy = cosf(k->pl.yaw), sy = sinf(k->pl.yaw), wx = cy * my + sy * mx, wy = sy * my - cy * mx;   // this frame's step (player.h: rgt = (sin, -cos))
 				if (hd2 > TK_LEASH_R * TK_LEASH_R && wx * hv.x + wy * hv.y > 0) { if (mx != 0) { k->strafe = -k->strafe; k->strafe_t = 2 + tk_frand() * 2; mx = -mx; } else my = 0; }
 			}
-			// turning: ~110 deg/s
-			{ float ey = tk_wrap(want_yaw - k->pl.yaw), st = 1.9f * dt; k->turn = ey > st ? 1 : ey < -st ? -1 : 0; k->pl.yaw += ey > st ? st : ey < -st ? -st : ey; }
+			// turning: ~110 deg/s (b131: driven, ~150 deg/s after the camera)
+			{ float ey = tk_wrap(want_yaw - k->pl.yaw), st = (i == tk_drv ? TK_DRV_TURN : 1.9f) * dt; k->turn = ey > st ? 1 : ey < -st ? -1 : 0; k->pl.yaw += ey > st ? st : ey < -st ? -st : ey;
+			  if (i == tk_drv) turning = fabsf(ey) > 0.12f; }
 			k->pl.speed_mul = (sprint ? 1.05f : 0.78f) * k->spd_mul;   // (b74: the legs' MAX SPEED / 700)
-			player_update(&k->pl, mx, my, sprint, 0, dt);
+			float hs0 = sqrtf(k->pl.vel.x * k->pl.vel.x + k->pl.vel.y * k->pl.vel.y);
+			player_update(&k->pl, mx, my, sprint, djump, dt);
 			if (k->pl.pos.z < col_zmin - 500) { k->hp = 1; tk_damage(i, 1e6f, -1, k->pl.pos, v3(0, 0, 1), SKD_BLAST); continue; }
 			// animation: idle / walk / run / turning in place; the gun's loop while firing
 			float hs = sqrtf(k->pl.vel.x * k->pl.vel.x + k->pl.vel.y * k->pl.vel.y);
 			if (!k->firing) {
 				int b = hs > 420 ? TC_RUN : hs > 60 ? TC_WALK : (turning && k->turn) ? (k->turn > 0 ? TC_TURN_L : TC_TURN_R) : TC_IDLE;
 				if (b == TC_WALK && fabsf(mx) > 0.2f && fabsf(my) < 0.2f) b = mx > 0 ? TC_WALK_R : TC_WALK_L;   // b86: the side step
+				else if (b == TC_WALK && my < -0.2f) b = TC_WALK_B;   // b131: backing up (the brain never does)
+				if (i == tk_drv && !k->pl.grounded && k->pl.vel.z < -150) b = TC_FALL;   // b131: in the air after a jump or a drop
 				if (b != k->base) { k->base = b; anim_set_base(&k->an, tk_cl[b], 0.25f, 0); }
 				k->an.rate = b == TC_RUN ? fminf(1.4f, fmaxf(0.8f, hs / 560)) : (b == TC_WALK || b == TC_WALK_L || b == TC_WALK_R) ? fminf(1.5f, fmaxf(0.7f, hs / 260)) : 1;
 			} else k->an.rate = 1;
 			if (k->pl.grounded && hs > 60) { k->step_d += hs * dt; if (k->step_d > (hs > 420 ? 170 : 130)) { k->step_d = 0; tk_snd("tachi_foot_0", k->pl.pos, 0.2f, 5000); } }
 			if (k->pl.grounded) k->floor_z = k->pl.pos.z;
+			if (i == tk_drv) {   // b131: the cockpit's landing and the legs' drive sounds
+				if (!k->pl.grounded) tk_drv_air = 1;
+				else if (tk_drv_air) { tk_drv_air = 0; anim_play(&k->an, tk_cl[TC_LAND], 0.03f, 0.25f, 0); play("fp_tachi_land0", 190); }
+				int mv = hs > 60;
+				if (mv && !tk_drv_moving) { play("tachi_drive_accel", 140); tk_drv_moving = 1; tk_drv_loop_t = fmaxf(tk_drv_loop_t, 0); }
+				else if (!mv && tk_drv_moving) { play(hs0 > 420 ? "tachi_brake" : "tachi_drive_off", 140); tk_drv_moving = 0; }
+				static float drive_loop; if (mv && (drive_loop -= dt) <= 0) { play("tachi_drive_loop", 110); drive_loop = 2.0f; } else if (!mv) drive_loop = 0.6f;
+			}
 		}
 		anim_update(&k->an, dt);
 		k->pose = anim_pose(&k->an, -1);
@@ -713,7 +814,7 @@ static void tk_update(float dt) {
 	}
 	// keep operators out of the tanks' bodies (bots and the local player)
 	for (int i = 0; i < TK_MAX; i++) { Tank *k = &tk[i]; if (k->state != TK_LIVE) continue;
-		for (int j = -1; j < nbot; j++) { Player *p = j < 0 ? tk_pl : &bots[j].pl; if (!p || (j >= 0 && bots[j].state == BS_DEAD)) continue;
+		for (int j = -1; j < nbot; j++) { Player *p = j < 0 ? (tk_drv >= 0 ? NULL : tk_pl) : &bots[j].pl; if (!p || (j >= 0 && bots[j].state == BS_DEAD)) continue;   // (b131: not the driver, he is inside)
 			float dx = p->pos.x - k->pl.pos.x, dy = p->pos.y - k->pl.pos.y, d2 = dx * dx + dy * dy;
 			if (d2 < 150.f * 150.f && d2 > 1 && fabsf(p->pos.z - k->pl.pos.z) < 200) { float d = sqrtf(d2), push = (150 - d) * 0.5f; V3 np = v3(p->pos.x + dx / d * push, p->pos.y + dy / d * push, p->pos.z);
 				if (!body_blocked(np, P_HEIGHT * 0.9f, 1.0f)) p->pos = np; } } }

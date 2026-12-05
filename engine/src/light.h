@@ -20,12 +20,14 @@ static int light_load(const char *path) {
 	lg_fog_ok = 0;   /* databuilder */
 	FILE *f = fopen(path, "rb"); if (!f) return -1;
 	fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
-	unsigned char *b = malloc(sz); if (fread(b, 1, sz, f) != (size_t)sz || memcmp(b, "GLGT", 4)) { fclose(f); free(b); return -2; } fclose(f);
+	unsigned char *b = malloc(sz); if (!b || fread(b, 1, sz, f) != (size_t)sz || memcmp(b, "GLGT", 4)) { fclose(f); free(b); return -2; } fclose(f);
 	float hd[4]; memcpy(hd, b + 4, 16); unsigned dims[2]; memcpy(dims, b + 20, 8);
 	lg_x0 = hd[0]; lg_y0 = hd[1]; lg_cell = hd[2]; lg_w = dims[0]; lg_h = dims[1];
 	int nc = lg_w * lg_h; lg_start = malloc(sizeof(int) * nc); lg_n = malloc(nc);
+	if (!lg_start || !lg_n) { free(b); light_free(); return -3; }   // b124: no memory - no floor light (the map's average), not a crash
 	long o = 28, tot = 0; for (int i = 0; i < nc && o < sz; i++) { int n = b[o]; lg_start[i] = tot; lg_n[i] = n; tot += n; o += 1 + 5 * n; }
-	lg_f = malloc(sizeof(LgtF) * (tot ? tot : 1)); o = 28; long k = 0; double s[3] = { 0, 0, 0 };
+	lg_f = malloc(sizeof(LgtF) * (tot ? tot : 1)); if (!lg_f) { free(b); light_free(); return -3; }   // b124
+	o = 28; long k = 0; double s[3] = { 0, 0, 0 };
 	for (int i = 0; i < nc && o < sz; i++) { int n = b[o++]; for (int j = 0; j < n; j++, o += 5, k++) {
 		short z; memcpy(&z, b + o, 2); lg_f[k].z = z; lg_f[k].r = b[o + 2]; lg_f[k].g = b[o + 3]; lg_f[k].b = b[o + 4]; s[0] += b[o + 2]; s[1] += b[o + 3]; s[2] += b[o + 4]; } }
 	if (tot) for (int c = 0; c < 3; c++) lg_avg[c] = (float)(s[c] / tot / 100.0);

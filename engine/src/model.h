@@ -56,6 +56,8 @@ static float model_clip_len(const Model *m, int ci) { return ci < 0 ? 0 : (m->cl
 
 static int model_keep_cpu;   // set before model_load to keep a CPU copy of the vertices (diagnostics)
 static struct SkinPlan *skin_plan_build(const unsigned char *v, int nv, const unsigned short *ix, int ni);
+static struct SkinPlan *skin_plan_build_ex(const unsigned char *v, int nv, const unsigned short *ix, int ni, int defer);
+static void skin_plan_gl(struct SkinPlan *p);
 static void skin_plan_free(struct SkinPlan *p);
 // a mesh on one bone: every vertex on the same palette entry at full weight (>= 250 of 255: the exporter's rounding)
 static int model_mesh_rigid(const unsigned char *v, int nv) {
@@ -65,6 +67,21 @@ static int model_mesh_rigid(const unsigned char *v, int nv) {
 }
 #include "glz.h"   // perf b56: packed models
 #include "texup.h"   // perf b56: mip chains with one reallocation
+#include <psp2/kernel/dmac.h>   // b138: md_grow
+#include <stdint.h>
+// b133 (user: "include the option to pick up guns you don't have loaded from the ground"): a model READ ON ANOTHER THREAD. With
+// D, model_load_file / model_fp_load_file do no GL at all: the texture levels, the meshes' vertices and indices and the skin
+// plans' buffers are kept in D (and the skin plans) and md_defer_step uploads them on the main thread, one piece a call
+// (wpn.h: a few a frame). The Model is complete (M->ok) once md_defer_step returns 1; md_defer_free frees what is left.
+typedef struct { unsigned char *lv[16]; unsigned lsz[16]; unsigned short w, hh; GLenum ifmt; int nmp, n; } MdDeferTex;
+typedef struct { MdDeferTex *tex; unsigned char **mv; unsigned short **mix; unsigned char **fpv; unsigned short **fpix; int keep, env_i, step, nmesh, ntex; int last_kind, last_moved, last_own, last_dma; unsigned last_bytes; } MdDefer;   // (last_*: the piece md_defer_step just did, for the logs: 1 a texture's level 0, 2 its middle levels, 3 a mesh, 4 the light meshes, 5 the end, 6 its last level - the chain grows; 7 level 0 and the last level together. last_moved: the chain's growth moved it (vitaGL copied level 0 into a new block))
+static void md_defer_free(MdDefer *D) {
+	if (!D) return;
+	for (int i = 0; D->tex && i < D->ntex; i++) for (int k = 0; k < 16; k++) free(D->tex[i].lv[k]);
+	for (int i = 0; i < D->nmesh; i++) { if (D->mv) free(D->mv[i]); if (D->mix) free(D->mix[i]); if (D->fpv) free(D->fpv[i]); if (D->fpix) free(D->fpix[i]); }
+	free(D->tex); free(D->mv); free(D->mix); free(D->fpv); free(D->fpix); memset(D, 0, sizeof(*D));
+}
+static int model_load_file(Model *M, FILE *f, MdDefer *D);
 static int model_load(Model *M, const char *path) {
 	memset(M, 0, sizeof(*M));
 #ifdef LDRA_B   // perf (b45): ldbg.h's read-ahead: a reader thread reads the file while this thread uploads (main.c includes it)
@@ -73,14 +90,30 @@ static int model_load(Model *M, const char *path) {
 	FILE *f = glz_fopen(path); if (f) setvbuf(f, NULL, _IOFBF, 128 * 1024);   // perf (b45): small reads from a 128 KB buffer, not ~1 KB card reads
 #endif
 	if (!f) return -1;
+	return model_load_file(M, f, NULL);
+}
+static int model_load_file(Model *M, FILE *f, MdDefer *D) {   // (closes f)
+	memset(M, 0, sizeof(*M));
 	char mg[4]; unsigned h[5]; fread(mg, 4, 1, f); fread(h, 4, 5, f);
 	if (memcmp(mg, "GVM1", 4)) { fclose(f); return -2; }
 	M->ntex = h[0]; M->nb = h[1]; M->npal = h[2]; M->nmesh = h[3]; M->nclip = h[4];
 	if (M->npal > 48) { fclose(f); return -3; }   // shader palette holds 48 matrices
-	M->tex = calloc(M->ntex, sizeof(GLuint)); glGenTextures(M->ntex, M->tex);
-	void *buf = malloc(2 << 20);
+	if (D && (M->ntex > 4000 || M->nmesh > 4000)) { fclose(f); return -3; }
+	M->tex = calloc(M->ntex, sizeof(GLuint));
+	if (D) { memset(D, 0, sizeof(*D)); D->tex = calloc(M->ntex + 1, sizeof(MdDeferTex)); D->ntex = M->ntex; D->nmesh = M->nmesh; D->mv = calloc(M->nmesh + 1, sizeof(void *)); D->mix = calloc(M->nmesh + 1, sizeof(void *)); D->env_i = -1; D->keep = model_keep_cpu;
+		if (!D->tex || !D->mv || !D->mix) { fclose(f); free(M->tex); M->tex = NULL; md_defer_free(D); return -4; } }
+	else glGenTextures(M->ntex, M->tex);
+	void *buf = D ? NULL : malloc(2 << 20);
 	for (int i = 0; i < M->ntex; i++) {
 		unsigned short w, hh; unsigned char fmt, nmp; fread(&w, 2, 1, f); fread(&hh, 2, 1, f); fread(&fmt, 1, 1, f); fread(&nmp, 1, 1, f);
+		if (D) {   // b133: the levels kept as they are (the same 2 MB and 16-level limits as below)
+			MdDeferTex *T = &D->tex[i]; T->w = w; T->hh = hh; T->nmp = nmp; T->ifmt = fmt == 1 ? GL_COMPRESSED_RGBA_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT; T->n = nmp > 16 ? 16 : nmp;
+			unsigned tot = 0; unsigned char skip[1024];
+			for (int m = 0; m < nmp; m++) { unsigned sz = 0; fread(&sz, 4, 1, f); if (m == 0 && sz > (2u << 20)) sz = 2u << 20;
+				if (m < 16 && (m == 0 || tot + sz <= (2u << 20)) && (T->lv[m] = malloc(sz ? sz : 1))) { fread(T->lv[m], sz, 1, f); T->lsz[m] = sz; tot += m ? sz : (sz + 63) & ~63u; }
+				else { for (unsigned r = sz; r; ) { unsigned c = r < sizeof(skip) ? r : sizeof(skip); fread(skip, c, 1, f); r -= c; } if (m < T->n) T->n = m; } }
+			if (T->n < 1) T->n = 1;
+			continue; }
 		glBindTexture(GL_TEXTURE_2D, M->tex[i]);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, nmp > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		{ GLenum ifmt = fmt == 1 ? GL_COMPRESSED_RGBA_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT; unsigned sz0 = 0; fread(&sz0, 4, 1, f); if (sz0 > (2u << 20)) sz0 = 2u << 20; fread(buf, sz0, 1, f);
@@ -92,7 +125,7 @@ static int model_load(Model *M, const char *path) {
 		    else { static unsigned char skip[4096]; for (unsigned r = sz; r; ) { unsigned c = r < sizeof(skip) ? r : sizeof(skip); fread(skip, c, 1, f); r -= c; } if (m < n) n = m; } }   // (no seeks: read-ahead FILEs)
 		  LDP_PUSH(LDP_TEXUP); texup_rest(ifmt, w, hh, n, lv, lsz, (const unsigned char *)buf, sz0); LDP_POP(); }
 	}
-	free(buf);
+	free(buf);   // (NULL with D)
 	M->bone_name = calloc(M->nb, 32); fread(M->bone_name, 32, M->nb, f);
 	M->pal_slot = calloc(M->npal, sizeof(int)); M->pal_s2b = calloc(M->npal * 12, sizeof(float));
 	for (int i = 0; i < M->npal; i++) { fread(&M->pal_slot[i], 4, 1, f); fread(&M->pal_s2b[i * 12], 4, 12, f); }
@@ -108,6 +141,9 @@ static int model_load(Model *M, const char *path) {
 			for (int k = 0; k < m->nv; k++) { const float *q = (const float *)(v + k * 32); float dx = q[0] - c[0], dy = q[1] - c[1], dz = q[2] - c[2], dd = dx * dx + dy * dy + dz * dz; if (dd > r2) r2 = dd; }
 			memcpy(m->lc, c, 12); m->lc[3] = sqrtf(r2); }
 		if (m->rigid >= 0) { for (int k = 0; k < m->nv; k++) { unsigned char *q = v + k * 32; q[24] = q[25] = q[26] = q[27] = 0; q[28] = 255; q[29] = q[30] = q[31] = 0; } m->rigid += m->pbase; }
+		if (D) {   // b133: kept for md_defer_step (the skin plan built here, its buffers kept too)
+			if (m->rigid < 0) m->sp = skin_plan_build_ex(v, m->nv, ix, m->ni, 1);
+			D->mv[i] = v; D->mix[i] = ix; continue; }
 		LDP_PUSH(LDP_BUFUP);
 		glGenBuffers(1, &m->vbo); glBindBuffer(GL_ARRAY_BUFFER, m->vbo); glBufferData(GL_ARRAY_BUFFER, m->nv * 32, v, GL_STATIC_DRAW);
 		glGenBuffers(1, &m->ibo); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m->ibo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, m->ni * 2, ix, GL_STATIC_DRAW);
@@ -116,7 +152,7 @@ static int model_load(Model *M, const char *path) {
 		if (model_keep_cpu) m->cpu = v; else free(v);
 		free(ix);
 	}
-	glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+	if (!D) { glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); }
 	M->clip = calloc(M->nclip, sizeof(MClip)); LDP_PUSH(LDP_CLIPS);
 	for (int i = 0; i < M->nclip; i++) {
 		MClip *c = &M->clip[i]; fread(c->name, 16, 1, f); fread(&c->nf, 4, 1, f); fread(&c->loop, 4, 1, f); fread(&c->fps, 4, 1, f);
@@ -131,7 +167,8 @@ static int model_load(Model *M, const char *path) {
 	for (int i = 0; i < M->natt; i++) if (!strncmp(M->att_name[i], "mat", 3) && M->att_name[i][3] >= '0' && M->att_name[i][3] <= '9') {
 		const int t = atoi(M->att_name[i] + 3); for (int k = 0; k < M->nmesh; k++) if (M->mesh[k].tex == t) { M->mesh[k].rim = M->att[i][0]; M->mesh[k].fres = M->att[i][1]; } }
 	{ const float *ea = NULL; for (int i = 0; i < M->natt; i++) if (!strcmp(M->att_name[i], "envmap")) ea = M->att[i];   // b112 (vm/gvmlib.py Builder.envmap: the cyborg's cybogCUBE)
-	  if (ea && ea[0] >= 0 && (int)ea[0] < M->ntex) { M->env_tex = M->tex[(int)ea[0]]; glBindTexture(GL_TEXTURE_2D, M->env_tex);
+	  if (ea && ea[0] >= 0 && (int)ea[0] < M->ntex && D) D->env_i = (int)ea[0];   // (b133: md_defer_step, once its texture is made)
+	  else if (ea && ea[0] >= 0 && (int)ea[0] < M->ntex) { M->env_tex = M->tex[(int)ea[0]]; glBindTexture(GL_TEXTURE_2D, M->env_tex);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); } }
 	M->upper = calloc(M->nb, sizeof(float));
@@ -147,10 +184,16 @@ static int model_load(Model *M, const char *path) {
 // (b58-7), 70-90 thousand of them the viewmodel: 23-31 thousand triangles, the arms alone 18,878 up to the shoulders, of
 // which 2,500-3,000 can be on screen while only the everyday clips play. -> the number of meshes that got one, < 0: no file
 // / not for this model (the model is drawn as before)
+static int model_fp_load_file(Model *M, FILE *f, MdDefer *D);
 static int model_fp_load(Model *M, const char *path) {
 	if (!M->ok || M->fp) return -1;
 	FILE *f = glz_fopen(path); if (!f) return -1;
 	setvbuf(f, NULL, _IOFBF, 64 * 1024);
+	return model_fp_load_file(M, f, NULL);
+}
+static int model_fp_load_file(Model *M, FILE *f, MdDefer *D) {   // (closes f; D: b133, no GL - see md_defer_step)
+	if (!M->ok || M->fp) { fclose(f); return -1; }
+	if (D && (!(D->fpv = calloc(M->nmesh + 1, sizeof(void *))) || !(D->fpix = calloc(M->nmesh + 1, sizeof(void *))))) { fclose(f); return -1; }
 	char mg[4]; unsigned h[2] = { 0, 0 };
 	if (fread(mg, 4, 1, f) != 1 || memcmp(mg, "GFP1", 4) || fread(h, 4, 2, f) != 2 || (int)h[0] != M->nmesh || h[1] > 64) { fclose(f); return -2; }
 	unsigned long long cm = 0;
@@ -165,15 +208,131 @@ static int model_fp_load(Model *M, const char *path) {
 		for (unsigned k = 0; ok && k < ni; k++) if (ix[k] >= nv) ok = 0;
 		if (ok) {
 			if (M->mesh[i].rigid >= 0) for (unsigned k = 0; k < nv; k++) { unsigned char *q = v + k * 32; q[24] = q[25] = q[26] = q[27] = 0; q[28] = 255; q[29] = q[30] = q[31] = 0; }   // as model_load: one-entry palette
-			MMesh *m = &fp[i]; m->nv = (int)nv; m->ni = (int)ni; LDP_PUSH(LDP_BUFUP);
+			MMesh *m = &fp[i]; m->nv = (int)nv; m->ni = (int)ni;
+			if (D) { D->fpv[i] = v; D->fpix[i] = ix; v = NULL; ix = NULL; n++; }   // (b133: md_defer_step)
+			else { LDP_PUSH(LDP_BUFUP);
 			glGenBuffers(1, &m->vbo); glBindBuffer(GL_ARRAY_BUFFER, m->vbo); glBufferData(GL_ARRAY_BUFFER, nv * 32, v, GL_STATIC_DRAW);
-			glGenBuffers(1, &m->ibo); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m->ibo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, ni * 2, ix, GL_STATIC_DRAW); LDP_POP(); n++;
+			glGenBuffers(1, &m->ibo); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m->ibo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, ni * 2, ix, GL_STATIC_DRAW); LDP_POP(); n++; }
 		}
 		free(v); free(ix);
 	}
-	fclose(f); glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-	if (!ok) { for (int i = 0; i < M->nmesh; i++) if (fp[i].ni) { glDeleteBuffers(1, &fp[i].vbo); glDeleteBuffers(1, &fp[i].ibo); } free(fp); return -3; }
+	fclose(f); if (!D) { glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); }
+	if (!ok) { for (int i = 0; i < M->nmesh; i++) if (fp[i].ni) { if (D) { free(D->fpv[i]); free(D->fpix[i]); D->fpv[i] = NULL; D->fpix[i] = NULL; } else { glDeleteBuffers(1, &fp[i].vbo); glDeleteBuffers(1, &fp[i].ibo); } } free(fp); return -3; }
 	M->fp = fp; M->fp_clips = cm; return n;
+}
+// b133: one piece of a model's deferred GL work (main thread; see MdDefer): the textures' names, then one texture (its levels),
+// then one mesh's buffers (and its skin plan's), then the light first-person meshes, then the reflection picture's settings.
+// -> 0 more to do, 1 done (the model can be drawn), -1 out of graphics memory (model_free + md_defer_free it)
+static int md_grow_ab;   // b137 A/B (off since b138): odd textures grow their chain in level 0's piece
+// b138: the chain grown here instead of in vitaGL (b137-1 on the Vita: 72 of 80 growths "moved", 5.9-8.8 ms for a 512 KB level 0
+// and 17.9-18.3 ms for a 1 MB one - sceClibMspaceRealloc moves the block and copies level 0 with the CPU out of uncached memory):
+// a block of the whole chain's size from vitaGL's own GPU pool (vglForceAllocAligned, the allocator and alignment its textures
+// get), level 0 copied into it by the DMA controller (sceDmacMemcpy, as vitaGL's vgl_memcpy does between mapped blocks), the
+// texture pointed at it (vglOverloadTexDataPointer) and the old block freed (never drawn: the model is not in use yet, level 0's
+// transfer has finished). The last level's upload then finds the room (vgl_realloc keeps a block that is big enough) and sets the
+// whole chain as before. Sizes as vitaGL counts them: 8 / 16 bytes per 4x4 block, power-of-two sides, every level.
+// Switch file ux0:data/gitsfa/growvgl: vitaGL grows it (b137).
+static int md_grow_vgl = -1;
+static unsigned md_po2(unsigned v) { unsigned p = 1; while (p < v) p <<= 1; return p; }
+static unsigned md_lvl_bytes(GLenum ifmt, unsigned w, unsigned h) { unsigned bpb = ifmt == GL_COMPRESSED_RGBA_S3TC_DXT1_EXT || ifmt == GL_COMPRESSED_RGB_S3TC_DXT1_EXT ? 8 : 16; return ((w + 3) / 4) * ((h + 3) / 4) * bpb; }
+// b139: the parts of the growth, slowest of each since wpn.h last cleared them (us): the block, the DMA copy, the old block's free
+static unsigned md_gt[3];
+// b139: b138-2 on the Vita - every growth 1.1-2.1 ms except the run's first (53.6 ms; b138-1 the same, +50 ms): a cost of the first
+// sceDmacMemcpy (or of the first block) of the run, paid here at start-up instead: two small blocks of vitaGL's GPU pool, one DMA
+// copy timed twice. out: us of the blocks, of the first copy, of the second
+static void md_dma_warm(unsigned *ua, unsigned *u1, unsigned *u2) {
+	*ua = *u1 = *u2 = 0;
+	uint64_t t0 = sceKernelGetSystemTimeWide();
+	void *a = vglForceAllocAligned(16, 65536, GL_TRUE), *b = vglForceAllocAligned(16, 65536, GL_TRUE);
+	uint64_t t1 = sceKernelGetSystemTimeWide(); *ua = (unsigned)(t1 - t0);
+	if (a && b && (uintptr_t)a < 0x81000000u && (uintptr_t)b < 0x81000000u) {
+		memset(a, 0, 65536); uint64_t t2 = sceKernelGetSystemTimeWide();
+		sceDmacMemcpy(b, a, 65536); uint64_t t3 = sceKernelGetSystemTimeWide(); *u1 = (unsigned)(t3 - t2);
+		sceDmacMemcpy(a, b, 65536); *u2 = (unsigned)(sceKernelGetSystemTimeWide() - t3);
+	}
+	if (a) vglFree(a); if (b) vglFree(b);
+}
+static void *md_grow(const MdDeferTex *T, int *dma) {   // -> the new block (or NULL: vitaGL grows it)
+	*dma = 0;
+	if (md_grow_vgl < 0) { FILE *f = fopen("ux0:data/gitsfa/growvgl", "rb"); md_grow_vgl = f != NULL; if (f) fclose(f); }
+	void *p0 = vglGetTexDataPointer(GL_TEXTURE_2D);
+	if (md_grow_vgl || !p0 || T->n < 2) return NULL;
+	unsigned w = md_po2(T->w), h = md_po2(T->hh), full = 0, s0 = md_lvl_bytes(T->ifmt, w, h);
+	for (int m = 0; m < T->n; m++) { full += md_lvl_bytes(T->ifmt, w, h); if (w > 1) w /= 2; if (h > 1) h /= 2; }
+	uint64_t t0 = sceKernelGetSystemTimeWide();
+	void *pf = vglForceAllocAligned(16, full + 256, GL_TRUE);
+	uint64_t t1 = sceKernelGetSystemTimeWide(); if (t1 - t0 > md_gt[0]) md_gt[0] = (unsigned)(t1 - t0);
+	if (!pf) return NULL;
+	if ((uintptr_t)p0 < 0x81000000u && (uintptr_t)pf < 0x81000000u) { sceDmacMemcpy(pf, p0, s0); *dma = 1; } else memcpy(pf, p0, s0);
+	uint64_t t2 = sceKernelGetSystemTimeWide(); if (t2 - t1 > md_gt[1]) md_gt[1] = (unsigned)(t2 - t1);
+	vglOverloadTexDataPointer(GL_TEXTURE_2D, pf); vglFree(p0);
+	uint64_t t3 = sceKernelGetSystemTimeWide(); if (t3 - t2 > md_gt[2]) md_gt[2] = (unsigned)(t3 - t2);
+	return pf;
+}
+static int md_defer_step(Model *M, MdDefer *D) {
+	int s = D->step, oom = 0; D->last_kind = 0; D->last_bytes = 0; D->last_moved = D->last_own = D->last_dma = 0;
+	if (s == 0) { glGenTextures(M->ntex, M->tex); D->step++; return 0; }
+	s -= 1;
+	// b137: a texture in three pieces (b136-1 on the Vita: "its other levels" 5.9-11.3 ms, one late frame in about half the
+	// pick-ups): level 0; then the LAST level alone - vitaGL grows the chain to its full size there (vgl_realloc in place, or a
+	// new block and a copy of level 0 out of uncached memory: logged as moved); then the levels between, which fit, with one
+	// sceGxmTransferFinish at the end instead of one a level (nothing is reallocated after the growth; the sources are freed
+	// after that wait).
+	if (s < 3 * M->ntex) { MdDeferTex *T = &D->tex[s / 3]; int ph = s % 3, two = T->lv[0] && T->n >= 2; glGetError();
+#ifdef TC_VERIFY
+		tc_dxt_skip = !TC_VERIFY;   // b136: no read-back check of these uploads outside test runs (texcanary.h tc_dxt_skip)
+#endif
+		glBindTexture(GL_TEXTURE_2D, M->tex[s / 3]);
+		int with_l0 = md_grow_ab && ((s / 3) & 1) && two;
+		if (ph == 0) {
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, T->nmp > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+			if (T->lv[0]) { glCompressedTexImage2D(GL_TEXTURE_2D, 0, T->ifmt, T->w, T->hh, 0, T->lsz[0], T->lv[0]); sceGxmTransferFinish(); }
+			D->last_kind = 1; D->last_bytes = T->lsz[0];
+		}
+		if ((ph == 0 && with_l0) || (ph == 1 && two && !with_l0)) {
+			int m = T->n - 1, mw = T->w >> m, mh = T->hh >> m; if (mw < 1) mw = 1; if (mh < 1) mh = 1;
+			int dma = 0; void *p0 = vglGetTexDataPointer(GL_TEXTURE_2D), *pf = md_grow(T, &dma);   // (b138: the chain made here)
+			glCompressedTexImage2D(GL_TEXTURE_2D, m, T->ifmt, mw, mh, 0, T->lsz[m], T->lv[m]); sceGxmTransferFinish();
+			D->last_moved = vglGetTexDataPointer(GL_TEXTURE_2D) != (pf ? pf : p0); D->last_own = pf != NULL; D->last_dma = dma;
+#ifdef TC_DXT_LOG
+			if (pf) tc_dxt_check(0, T->ifmt == GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ? 1 : 5, (unsigned)T->w, (unsigned)T->hh, T->lsz[0], T->lv[0], 1);   // (b138: level 0 read back after its copy into the new block, in test runs with the canary)
+#endif
+			D->last_kind = ph == 0 ? 7 : 6; D->last_bytes += T->lsz[m];
+		}
+		if (ph == 2) {
+			for (int m = 1; two && m < T->n - 1; m++) { int mw = T->w >> m, mh = T->hh >> m; if (mw < 1) mw = 1; if (mh < 1) mh = 1;
+				glCompressedTexImage2D(GL_TEXTURE_2D, m, T->ifmt, mw, mh, 0, T->lsz[m], T->lv[m]); D->last_bytes += T->lsz[m]; }
+			if (two && T->n > 2) sceGxmTransferFinish();
+			D->last_kind = 2;
+			for (int k = 0; k < 16; k++) { free(T->lv[k]); T->lv[k] = NULL; }
+		}
+		oom = glGetError() == GL_OUT_OF_MEMORY;
+#ifdef TC_VERIFY
+		tc_dxt_skip = 0;
+#endif
+		D->step++; return oom ? -1 : 0; }
+	s -= 3 * M->ntex;
+	if (s < M->nmesh) { MMesh *m = &M->mesh[s]; glGetError();
+		glGenBuffers(1, &m->vbo); glBindBuffer(GL_ARRAY_BUFFER, m->vbo); glBufferData(GL_ARRAY_BUFFER, m->nv * 32, D->mv[s], GL_STATIC_DRAW);
+		glGenBuffers(1, &m->ibo); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m->ibo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, m->ni * 2, D->mix[s], GL_STATIC_DRAW);
+		if (m->rigid >= 0) m->rvbo = m->vbo; else skin_plan_gl(m->sp);
+		glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); oom = glGetError() == GL_OUT_OF_MEMORY;
+		if (D->keep) m->cpu = D->mv[s]; else free(D->mv[s]); free(D->mix[s]); D->mv[s] = NULL; D->mix[s] = NULL;
+		D->last_kind = 3; D->last_bytes = m->nv * 32 + m->ni * 2;
+		D->step++; return oom ? -1 : 0; }
+	s -= M->nmesh;
+	if (s == 0) { glGetError();
+		for (int i = 0; M->fp && D->fpv && i < M->nmesh; i++) { MMesh *m = &M->fp[i]; if (!m->ni || !D->fpv[i]) continue;
+			glGenBuffers(1, &m->vbo); glBindBuffer(GL_ARRAY_BUFFER, m->vbo); glBufferData(GL_ARRAY_BUFFER, m->nv * 32, D->fpv[i], GL_STATIC_DRAW);
+			glGenBuffers(1, &m->ibo); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m->ibo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, m->ni * 2, D->fpix[i], GL_STATIC_DRAW);
+			D->last_bytes += m->nv * 32 + m->ni * 2; free(D->fpv[i]); free(D->fpix[i]); D->fpv[i] = NULL; D->fpix[i] = NULL; }
+		D->last_kind = 4;
+		glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); oom = glGetError() == GL_OUT_OF_MEMORY;
+		D->step++; return oom ? -1 : 0; }
+	if (D->env_i >= 0 && D->env_i < M->ntex) { M->env_tex = M->tex[D->env_i]; glBindTexture(GL_TEXTURE_2D, M->env_tex);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); }
+	D->last_kind = 5; D->step++; return 1;
 }
 
 // frees everything model_load allocated (GL textures and buffers, clips); the struct is zeroed

@@ -116,6 +116,11 @@ typedef struct { uint64_t timeStamp; unsigned int buttons; unsigned char lx, ly,
 int sceCtrlSetSamplingMode(int mode);
 int sceCtrlPeekBufferPositive(int port, SceCtrlData *pad, int count);
 int sceCtrlReadBufferPositive(int port, SceCtrlData *pad, int count);
+// b124: the motion sensor (gyro aim); the host has none - the state reads zero
+typedef struct { float x, y, z; } SceFVector3;
+typedef struct { unsigned int timestamp; SceFVector3 acceleration, angularVelocity; unsigned char reserve1[12]; float deviceQuat[4]; float rotationMatrix[16]; float nedMatrix[16]; unsigned char reserve2[4]; SceFVector3 basicOrientation; unsigned long long hostTimestamp; unsigned char reserve3[40]; } SceMotionState;
+int sceMotionStartSampling(void);
+int sceMotionGetState(SceMotionState *s);
 #define SCE_TOUCH_PORT_FRONT 0
 #define SCE_TOUCH_PORT_BACK 1
 #define SCE_TOUCH_SAMPLING_STATE_STOP 0

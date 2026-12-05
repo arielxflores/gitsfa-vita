@@ -90,6 +90,7 @@ static int nav_load(const char *path) {
 	FILE *f = fopen(path, "rb"); if (!f) return -1;
 	char mg[4]; unsigned n; if (fread(mg, 4, 1, f) != 1 || memcmp(mg, "GNAV", 4) || fread(&n, 4, 1, f) != 1) { fclose(f); return -2; }
 	navt = calloc(n, sizeof(NavTri)); nnav = n; nav_swp = calloc(n, 1);
+	if (!navt || !nav_swp) { fclose(f); nav_free(); return -3; }   // b124: no memory - no navigation mesh (bots walk straight), not a crash
 	for (unsigned i = 0; i < n; i++) {
 		NavTri *t = &navt[i]; fread(t->v, 4, 9, f); fread(t->nb, 4, 3, f);
 		// store counter-clockwise (seen from above) so portal sides are consistent

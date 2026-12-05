@@ -60,15 +60,35 @@ static __attribute__((unused)) void mg_draw_at(const MGroup *g, const float *mul
 #else
 #define MENU_TEX_US() 0ULL
 #endif
+// b132 (GitHub #10: rainbow stripes over the lobby's tiles and the results band after two matches in one sitting): a picture
+// whose upload found no graphics memory was drawn anyway - with nothing behind it. Now the upload is checked: on no memory the
+// texture is let go, main.c is asked once for room (menu_room_hook: what the match left behind), the upload tried again, and
+// otherwise 0 comes back (the callers draw their plain panel instead)
+static int (*menu_room_hook)(void);
+static int menu_tex_fail_n;   // test switch texoom: this many uploads act as if no graphics memory was found
+static GLuint menu_tex_up(int fmt, int w, int hh, unsigned size, const void *buf) {
+	GLuint t; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t);
+#ifdef GL_OUT_OF_MEMORY   // (the host tools' small GL stand-ins have no error state)
+	while (glGetError() != GL_NO_ERROR) {}
+#endif
+	if (fmt == 1) glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, w, hh, 0, size, buf);
+	else glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, hh, 0, GL_RGBA, GL_UNSIGNED_BYTE, buf);
+#ifdef GL_OUT_OF_MEMORY
+	if (glGetError() == GL_OUT_OF_MEMORY) { glDeleteTextures(1, &t); return 0; }
+#endif
+	if (menu_tex_fail_n > 0) { menu_tex_fail_n--; glDeleteTextures(1, &t); return 0; }
+	return t;
+}
 static GLuint menu_tex_load(const char *path) {
 	FILE *f = fopen(path, "rb"); if (!f) return 0;
 	unsigned char h[16]; if (fread(h, 1, 16, f) != 16 || memcmp(h, "GTX1", 4)) { fclose(f); return 0; }
 	int w = h[4] | h[5] << 8, hh = h[6] | h[7] << 8, fmt = h[8]; unsigned size = h[12] | h[13] << 8 | h[14] << 16 | (unsigned)h[15] << 24;
 	void *buf = malloc(size); if (!buf || fread(buf, 1, size, f) != size) { free(buf); fclose(f); return 0; }
-	fclose(f); GLuint t; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t);
+	fclose(f);
 	unsigned long long mt0 = MENU_TEX_US();
-	if (fmt == 1) glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, w, hh, 0, size, buf);
-	else glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, hh, 0, GL_RGBA, GL_UNSIGNED_BYTE, buf);
+	GLuint t = menu_tex_up(fmt, w, hh, size, buf);
+	if (!t && menu_room_hook && menu_room_hook()) t = menu_tex_up(fmt, w, hh, size, buf);
+	if (!t) { logp("menu texture %s: no graphics memory for it (%dx%d): its panel is drawn plain (b132: GitHub #10)\n", path, w, hh); free(buf); return 0; }
 	unsigned long long mt1 = MENU_TEX_US();
 #ifdef __vita__
 	sceGxmTransferFinish();
@@ -204,7 +224,36 @@ typedef struct {
 	unsigned char tk_part[6], tk_pad[2];                 // b74: My Think Tank's parts (PROPULSION, HULL, CABIN, MAIN ARM, SUB ARM, SUPPORT: tk_parts.txt k; an older config.bin: 0 = the 001A set)
 	int melee;                                           // b98: the melee weapon - 0 MEGATECH KNIFE, 1 DOUBLE KATAR (ARMORY > MELEE; an older config.bin: 0)
 	unsigned short gog_off[12];                          // b103: per operator, bit k = skin k's mask / goggles taken off (operative screen, Square; an older config.bin: 0, worn)
+	// b125 (players' requests: change the bindings - "melee with dpad right and ability with dpad left", sprint off the D-pad
+	// for a pad without sticks; gyro aim "only when ADS"): OPTIONS > CONTROLS. An older config.bin: the defaults
+	unsigned char bmap[12];                              // per action (CTL_* below): the button it is on, 1 + CTL index (0 = its own default)
+	int gyro;                                            // 0 off, 1 while aiming, 2 always
+	float gyro_sens;                                     // 0..1 (0.5 default)
+	// b127 (player request: change the name from the default): 1 = name was typed on OPTIONS > GAME > PROFILE > NAME, kept as it
+	// is (even "OPERATOR"); 0 = the default, the Vita's user name (main.c cfg_check). An older config.bin: 0
+	int name_set;
+	// b131 (player request: "the option to turn down anti aliasing"): 1 = MSAA off (OPTIONS > GRAPHICS > ANTI-ALIASING). vitaGL
+	// takes the multisample mode once, at its start, so main.c reads this from config.bin before that (cfg_peek_aa) and a change
+	// applies at the next start. An older config.bin: 0 = MSAA 2X as before
+	int aa_off;
+	// b131 (player request: "control and navigate tachikomas"): 1 = My Think Tank is driven by the player once it lands (OPTIONS >
+	// GAME > MY THINK TANK: PILOT); 0 = it fights on its own as before (AUTO). Either way the player can get in / out of it
+	// (thinktank.h tk_pilot_*). An older config.bin: 0
+	int tk_pilot;
+	// b132 (GitHub #1, "Prompt in some gyro and flick stick"): 1 = FLICK STICK - the right stick points where to face (main.c
+	// flick_stick); up / down aim is the gyro's, so turning it on turns GYRO AIM on (ALWAYS). An older config.bin: 0
+	int flick;
+	// b132 (user: "include the option to pick up guns you don't have loaded from the ground"): 0 = PICK UP GUNS: ANY GUN (wpn.h reads
+	// a gun on the ground ahead as the player comes near, then it can be picked up); 1 = LOADED ONLY. An older config.bin: 0
+	int pick_off;
 } MenuConfig;
+// b125: the actions that can go on any button, in the order of OPTIONS > CONTROLS > BUTTONS, each with its default button
+// (the match reads its input on these defaults; main.c ctl_remap turns the buttons pressed into them)
+enum { CTL_JUMP, CTL_CROUCH, CTL_RELOAD, CTL_SWAP, CTL_SPRINT, CTL_SKILL, CTL_GRENADE, CTL_KNIFE, CTL_FIRE, CTL_AIM, CTL_BOARD, CTL_N };
+static const char *const CTL_NAME[CTL_N] = { "JUMP / VAULT", "CROUCH / SLIDE", "RELOAD / USE (HOLD)", "SWITCH WEAPON", "SPRINT (ON / OFF)", "SKILL (TAP / HOLD)",
+	"GRENADE", "KNIFE", "FIRE", "AIM", "SCOREBOARD / TACHIKOMA" };
+static const char *const CTL_TOK[CTL_N] = { "{x}", "{o}", "{s}", "{t}", "{down}", "{right}", "{up}", "{left}", "{r}", "{l}", "{select}" };
+static int ctl_button(const MenuConfig *c, int a) { int b = c->bmap[a] ? c->bmap[a] - 1 : a; return b >= 0 && b < CTL_N ? b : a; }   // the button action a is on
 static const int MENU_TIME[4] = { 5, 10, 15, 20 }, MENU_TEAM[4] = { 1, 2, 3, 4 };   // players per team (the Vita runs up to 7 bots; b55: 1 VS 1 too - the D-pad could not get back to it)
 static const int MENU_SCORE_TDM[4] = { 30, 50, 80, 100 }, MENU_ROUNDS_DEM[4] = { 3, 5, 7, 9 };
 static const char *MENU_SKILL[4] = { "EASY", "NORMAL", "HARD", "VETERAN" };
@@ -212,7 +261,7 @@ static const char *MENU_SKILL[4] = { "EASY", "NORMAL", "HARD", "VETERAN" };
 static void menu_config_default(MenuConfig *c) {
 	memset(c, 0, sizeof(*c)); c->mode = MODE_TDM; c->map = 5; c->chr = 1; c->primary = MENU_WPN_M4RD; c->secondary = 8;
 	c->score_limit = 80; c->time_limit = 10; c->team_size = 3; c->bot_skill = 1;
-	c->look_sens = c->aim_sens = 0.5f; c->aim_assist = 1; c->vol_master = 1; c->vol_music = 0.7f; c->vol_sfx = 1; c->vol_voice = 1;
+	c->look_sens = c->aim_sens = 0.5f; c->aim_assist = 1; c->vol_master = 1; c->vol_music = 0.7f; c->vol_sfx = 1; c->vol_voice = 1; c->gyro_sens = 0.5f;
 	snprintf(c->name, sizeof(c->name), "OPERATOR"); c->level = 5; c->exp = 48; c->exp_next = 1000;
 }
 static int menu_insp_state = 1;   // b89: main.c wpn_inspect's last answer for the INSPECT view (1 drawn, 0 loading, -1 not available: the icon instead)

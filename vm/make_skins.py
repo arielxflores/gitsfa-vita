@@ -12,7 +12,8 @@ OPS = ['Bato', 'Motoko', 'Saito', 'Togusa', 'Ishikawa', 'Borma', 'Paz', 'Azuma',
 if len(sys.argv) > 2: OPS = [o for o in OPS if o.lower() in sys.argv[2].lower().split(',')]
 NAMES = {'a': 'STANDARD', 'a_fire': 'FIRE', 'a_camo': 'CAMO', 'goldblack': 'GOLD BLACK', 'new': 'NEW LOOK', 'uniform': 'UNIFORM',
          'ordinary': 'CASUAL', 'ordin': 'CASUAL', 'ordinary02': 'CASUAL II', 'ordin02': 'CASUAL II', 'ordinary03': 'CASUAL III',
-         'valentine': 'VALENTINE', 'phoenix': 'PHOENIX', 'sig': 'SIGNATURE'}
+         'valentine': 'VALENTINE', 'phoenix': 'PHOENIX', 'sig': 'SIGNATURE',
+         'summer': 'SUMMER', 'ordinary04': 'CASUAL IV'}   # b130: the August 2017 build's skins (Borma / Maven / Togusa Summer, Motoko_ordinary04)
 AG = gitspaths.path('ANIMOUT', 'model', 'ActorGhost', '')
 rows = []; his = []
 for op in OPS:

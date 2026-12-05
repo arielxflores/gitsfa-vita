@@ -5,13 +5,12 @@ Ghost in the Shell: First Assault
 1.0
 
 # Screenshots
-![Title screen](https://github.com/OWNER/gitsfa-vita/releases/download/v1.0/1-title.jpg)
-![Main menu](https://github.com/OWNER/gitsfa-vita/releases/download/v1.0/2-menu.jpg)
-![Team Deathmatch on Urban](https://github.com/OWNER/gitsfa-vita/releases/download/v1.0/3-urban.jpg)
-![Team Deathmatch on Urban](https://github.com/OWNER/gitsfa-vita/releases/download/v1.0/4-urban.jpg)
-![Operative](https://github.com/OWNER/gitsfa-vita/releases/download/v1.0/5-operative.jpg)
-![Armory](https://github.com/OWNER/gitsfa-vita/releases/download/v1.0/6-armory.jpg)
-![Ghost Assault on Ghost Storage](https://github.com/OWNER/gitsfa-vita/releases/download/v1.0/7-ghost-assault.jpg)
+![Title screen](https://raw.githubusercontent.com/OWNER/gitsfa-vita/main/docs/screenshots/1-title.jpg)
+![Main menu](https://raw.githubusercontent.com/OWNER/gitsfa-vita/main/docs/screenshots/2-menu.jpg)
+![Team Deathmatch on Urban](https://raw.githubusercontent.com/OWNER/gitsfa-vita/main/docs/screenshots/3-urban.jpg)
+![Ghost Assault on Ghost Storage](https://raw.githubusercontent.com/OWNER/gitsfa-vita/main/docs/screenshots/7-ghost-assault.jpg)
+![Operatives](https://raw.githubusercontent.com/OWNER/gitsfa-vita/main/docs/screenshots/5-operative.jpg)
+![Armory](https://raw.githubusercontent.com/OWNER/gitsfa-vita/main/docs/screenshots/6-armory.jpg)
 
 # Author
 OWNER

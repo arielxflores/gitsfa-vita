@@ -40,12 +40,48 @@ def rows(path):
         out.append(Row(how, key, rel, src, None if size == '-' else int(size), None if crc == '-' else int(crc, 16)))
     return out
 
+def alt_rows(path):
+    """b130: extract_alt.txt - the August 2017 build of the game (the current Steam download, GitHub #2 / #3): 'alt' rows (its
+    version of a listed file, taken when the list's own entry is not in the install), 'drop' rows (listed files that build no
+    longer has) and 'add' rows (the menu pictures its menus use instead; taken when any 'alt' row was)"""
+    alt = {}; drop = set(); add = []
+    if os.path.exists(path):
+        for ln in open(path, encoding='utf-8'):
+            if ln.startswith('#') or not ln.strip(): continue
+            kind, how, key, rel, src, size, crc = ln.rstrip('\n').split('\t')
+            r = Row(how, key, rel, src, int(size), int(crc, 16))
+            if kind == 'alt': alt[(key, rel)] = r
+            elif kind == 'drop': drop.add((key, rel))
+            elif kind == 'add': add.append(r)
+    return alt, drop, add
+
 def refs(path):
     out = {}
     if os.path.exists(path):
         for ln in open(path, encoding='utf-8'):
             h, kr = ln.rstrip('\n').split('\t'); out[kr] = h
     return out
+
+def plan_rows(R, I, alts, want=ARCHIVES):
+    """the entry each row is taken from -> (plan {archive: [(entry, row, other candidates)]}, bad [(row, why)], aug, added).
+    b130: a row whose entry is not in the install takes its August 2017 build version (extract_alt.txt) when that is there; with
+    any of those the files that build dropped are not missing and its own menu pictures are added"""
+    ALT, DROP, ADD = alts; plan = collections.defaultdict(list); bad = []; aug = 0; na = 0
+    for r in R:
+        cs = resolve(r, I)
+        if not cs and (r.key, r.rel) in ALT:
+            cs = resolve(ALT[(r.key, r.rel)], I)
+            if cs: r = ALT[(r.key, r.rel)]; aug += 1
+        if not cs: bad.append((r, 'not found')); continue
+        plan[cs[0][0]].append((cs[0][1], r, cs[1:]))
+    if aug:
+        bad = [(r, w) for r, w in bad if (r.key, r.rel) not in DROP]
+        for r in ADD:
+            if not any(r.src.lower().startswith(w_.lower() + '\\') for w_ in want): continue
+            cs = resolve(r, I)
+            if cs: plan[cs[0][0]].append((cs[0][1], r, cs[1:])); na += 1
+            else: bad.append((r, 'not found'))
+    return plan, bad, aug, na
 
 # ---------------------------------------------------------------- conversions
 def fit(data, limit, rgba, per_side=False):
@@ -152,6 +188,7 @@ def main():
     ap.add_argument('--work', required=True, help='the work folder (files go to WORK/x/...)')
     ap.add_argument('--list', default=os.path.join(H, 'extract_list.txt'))
     ap.add_argument('--ref', default=os.path.join(H, 'check', 'extract_ref.txt'))
+    ap.add_argument('--alt', default=os.path.join(H, 'extract_alt.txt'))   # b130: the August 2017 build's versions
     ap.add_argument('--only', help='only these archives (test runs: rows from other archives are left out)')
     a = ap.parse_args()
     for k in list(os.environ):   # the work layout only (not a dev container's GITSFA_* folders)
@@ -165,11 +202,9 @@ def main():
         if not os.path.exists(p): raise SystemExit('%s not found: is --game the install\'s "Game Files" folder?' % p)
         archives[arc] = datarc.Archive(p)
     I = Index(archives); log('%d archives, %d entries; finding %d files' % (len(archives), sum(len(A.order) for A in archives.values()), len(R)))
-    plan = collections.defaultdict(list); bad = []
-    for r in R:
-        cs = resolve(r, I)
-        if not cs: bad.append((r, 'not found')); continue
-        plan[cs[0][0]].append((cs[0][1], r, cs[1:]))
+    plan, bad, aug, na = plan_rows(R, I, alt_rows(a.alt), want)
+    if aug: log('the August 2017 build of the game (the current Steam download): %d files are its own versions, %d of its menu pictures '
+                'added (extract_alt.txt)' % (aug, na))
     log('%d files found, %d of them to be told apart by their result' % (sum(map(len, plan.values())),
         sum(1 for v in plan.values() for _, r, alt in v if r.size is None)))
     if bad:

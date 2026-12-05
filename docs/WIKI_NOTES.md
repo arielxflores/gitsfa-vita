@@ -1361,3 +1361,473 @@ Rule: only content whose models / textures / sounds are in the user's own instal
   code's way is not turned around by their router from inside; UPnP opened port 47750). Round 1: 3826 snapshots in
   128 s, 0 lost, round trip median 26 ms; round 2 (80 ms, 30 ms jitter, 3 % lost, 0.5 s cuts): 264 of 3928 lost, median
   216 ms, played on. Host: 29.9 snapshots a second, network code 0.13 ms a frame, 59.7-59.8 fps average, no crash dump.
+
+## Published (2026-11-25)
+- github.com/arielxflores/gitsfa-vita: first published as v0.9 by publish.sh, then (the user's choice) moved to v1.0 by
+  to-v1.sh: README "version 1.0" with six screenshots from the Vita (docs/screenshots/), release v1.0 = GITSFA-Vita.vpk
+  (build 123) + GITSFA-Vita-DataBuilder-win64.zip (the package validated 594 / 594 on Windows); the screenshots were taken
+  off the release's attachments (they live in the repository). The VitaDB submission (Rinnegatamante/VitaDB-contributions)
+  was posted by the user; its pictures point at the repository's docs/screenshots.
+
+## b124 (2026-12-01): players' reports after the release (Discord thread, GitHub issues 1-12)
+The user: "scan this chat where people have been reporting issues", then "review and address the issues section of the
+github page". 195 Discord messages and 12 issues read; reporters are not named here. Fixed in this build:
+- CRASHES (two psp2core dumps, both b123, eboot relocated: text at 0x81075000 / 0x81031000): both the loader thread
+  (gitsfa_ldbg) in load_col (player.h, the triangle table): data abort writing Tri.mat through ctris = NULL - malloc had
+  no block that large (Ruined Tokyo 11.5 MB, Underground 9.2, E-Center 8.7, Train Station 8.3). Reported as "crashes at
+  the beginning of another match right after the last one" and "at the start of loading screen" of a custom map. Now:
+  load_level_ex releases the old level (world, collision, navigation, light) on the main thread BEFORE the loader thread
+  starts (the old world was freed while the new collision was already being taken); load_col takes the triangle table
+  first and checks every block (-3, col_oom); load_level_ex then unloads the new world, takes the collision first and
+  loads the world again; nav_load / light_load check theirs too. (Symbols: a -O2 -g build of the b123 tree has the same
+  code addresses - level_bg_job 0x8104eee4 in both.)
+- RESULTS WITHOUT TEXT (GitHub #4 + boot.log, a Discord photo): menu.ghud (11.4 MB of RGBA pages) loads again for the
+  results with the map in memory; the log had 257 KB VRAM + 742 KB RAM free on Train Station. fe_room_for_results():
+  under 16 MB free, the first-person guns (cache, spare, loadout) and the map's world are released and the results open 4
+  frames later; the in-match OPTIONS drop the viewmodel cache first. hud_load counts pages that found no memory (hud_oom,
+  logged "N page(s) of menu.ghud found no graphics memory").
+- RESPAWN WITH A PICKED-UP GUN (#7): loadout_restore() at respawn / round start swaps the loadout's model back from the
+  spare slot (wpn_pick_up had swapped them), or loads it.
+- SEO MPX CANNOT RELOAD (#6): the MPX set's two reload clips are stored in a form (mode 257) none of the bone maps decodes
+  (pelvis above the head): vm_mpx.gvm had no reload clips. make_vm_weapon.py: the KA-P5W's reloads (family PDW, the same
+  rig 22, the same magazine bone M4A1_Magazine) with cfg kin=('PDW',) - not "foreign", so the magazine comes out with the
+  hand (magazine-grip 14.6 -> 35 cm, within 7-16 cm of the left hand). known_good: vm_mpx.gvm "~ size 47564d31 3883320"
+  (its numbers differ between Linux and Windows); vm_mpx.gfp passes its rule. Engine: a reload with no clip and no time
+  still takes 2 s (data built before b124).
+- M99D SHOT DELAY ON THE PISTOL (#9): the time to the next shot is kept per slot (it went on counting for whatever gun
+  came up).
+- P-90S1 AMMO COUNTER OFF SCREEN (Discord photo): the counter's box is kept 8 px inside the screen.
+- TDM SCOREBOARD: the team's name starts after its score (8000 ran into it).
+- COMBAT TRAINING'S INVISIBLE WALL (Discord, #5's comments): range_col_open(300): the platform's ring of player walls
+  (3.6-6.7 m tall, 3-15 m out, nearer than any target) stops the player, not shots.
+Not done yet (next): bots drop their own gun (they drop an M4A1: only that model is kept loaded for pick-ups); the
+invisible walls of #5 on Downtown (coc_player walls get F_BULLET in make_map.py "as before" - railing gaps, corners, a sign
+post, bomb site A's wall up to the sky); ladders (Downtown's wall rungs, Electronics Center, one more); spawns (Train
+Station / Ghost Assault teams in one area, spawn camping); gyro aim while aiming (#1, promised); button mapping (promised);
+falling speed; ragdolls; the CM2010 scope without the spawn effect; operatives flashing pink; the HACKED picture's
+resolution; PSS9's reflections; AK47 irons (#8); shotguns (#11); ad-hoc error -2146433535 and the LAN guest dropping at
+the countdown (#12); the Steam build's 37 missing files (#2, #3: a commenter's workaround is the older depot).
+Net Jump enemy mark (b121's open item): the PC's emblem is drawn from linkable_substrate_circle (segmented arcs) and
+linkable_substrate_A/B/C (stacked bars) - no NIF in effect.dat, model.dat or world.dat names them (searched); ui.dat next.
+
+## b125 (2026-12-01): gyro aim and the buttons of every action (players' requests; GitHub #1)
+- OPTIONS > CONTROLS > GYRO: GYRO AIM OFF / WHILE AIMING (the aim button held; not with the knife or a grenade) / ALWAYS,
+  GYRO SENSITIVITY 0..1 (x0.5 .. x2 of the Vita's own turn, times the zoom's slowdown as the sticks have). sceMotionGetState
+  angular velocity (rad/s assumed): +y (the Vita turning left about its up axis) = yaw +, +x (the top edge toward you, the
+  back pointing up) = pitch +; INVERT LOOK flips the pitch; 0.01 rad/s dead zone. SceMotion_stub linked; sampling starts
+  at boot ("motion sensor: sampling on"). A log line every 600 frames with gyro on gives the fastest turn seen - to check
+  the unit on the Vita. Host test switch gyrotest: yaw +1.240 rad after 2 s at +0.5 rad/s (expected +1.250); the pitch
+  half is overridden by the tour's walker (moved +0.167, the right sign).
+- OPTIONS > CONTROLS > BUTTONS: eleven actions (menu.h CTL_*: jump, crouch, reload / use, switch, sprint, skill, grenade,
+  knife, fire, aim, scoreboard / Tachikoma) each step through the eleven buttons; the action on the button taken gets the
+  one left (always one button per action). START stays the pause menu. config.bin: bmap[12], gyro, gyro_sens at the end
+  (an older file: the defaults). main.c ctl_remap turns the pressed buttons into the default layout's after the pause menu
+  (menus, the pause menu and the waiting room keep the buttons themselves); vita_prompt.h vp_game / vp_map draw the match's
+  prompts with the buttons chosen (skills.h's own glyphs too). Host test switch ctltest: two swaps, every button through
+  ctl_remap and the prompt tokens as expected. The options page: legibility check passes (menu host fe_options_buttons).
+- hud.h: the GL error check only where GL_OUT_OF_MEMORY exists (the host tools' GL stand-ins).
+- #5 (bullets stopped by invisible walls) studied, not changed yet: on Downtown 3395 vertical player walls (coc_player,
+  PLAYER|BULLET); with the visible world (solid render meshes of the .gmap) and the bullet meshes (cob_*) sampled at 10 cm,
+  2942 walls (20,050 m2) have under 2 % of their area visible without a bullet mesh behind it and 347 more under 10 %
+  (4,936 m2): their BULLET flag only adds invisible walls; 106 walls (322 m2) are visible where no bullet mesh is (keep).
+  Python takes 66 s a map: next, a C tool in the data builder (tools/clipopen.c) after make_map, the .gcol flags only.
+
+## b126 (2026-12-01): invisible walls no longer stop bullets (GitHub #5)
+- tools/clipopen.c (data builder step 'clip' after the maps: ctools.py clipopen MAPS_DIR): for every vertical player wall of
+  a map (coc_player, PLAYER|BULLET, |nz| < 0.3, over 1 dm2), points over its area (one per 20 x 20 cm, 8..96, a fixed R2
+  sequence) are tested against what bullets see: a visible solid surface (the .gmap's opaque / alpha-tested meshes) within
+  10 cm facing the same way (45 deg) where no bullet mesh (cob_*) is. Under 10 % of the points -> the wall stops the player
+  only: bit set in <map>.gclip ("GCLP", 1, the .gcol's triangle count, the bitset; not packed). 6 s for all 17 maps.
+  Counts (walls opened / kept): Downtown 3263 / 132, Urban 2141 / 55, Train Station 4487 / 357, E-Center 3634 / 281,
+  Ruined Tokyo 3705 / 73, Underground 7007 / 443, Berutalube 7479 / 424, HQ 4574 / 154, Port 1495 / 52, PSS9 2191 / 123,
+  Ruined Night 5426 / 174, Zio Plant 2820 / 114, Ghost Storage 2204 / 76, Shooting Range 121 / 691 (no bullet meshes at all:
+  range_col_fix still opens its ring), tutorials 618 / 14, 514 / 11, 196 / 0 (Combat Training's ring; range_col_open stays
+  for data without .gclip). The same as b125's Python study on Downtown (3263 vs 2942 + 347).
+- player.h load_col: <map>.gclip beside the .gcol (the same triangle count) clears TF_BULLET on its walls (still TF_PLAYER):
+  bullets, grenades and sight lines pass where nothing visible stands; logged "collision: N player walls stop the player
+  only". No file (data built before b126): as before.
+- Data builder: SRC 'clipopen' (cross-built clipopen.exe), 17 .gclip in shiplist.txt, known_good: their hashes from the
+  reference maps (the local .gcol / .gmap equal the Windows build's) and "~ size 47434c50 <bytes>" rules.
+- Host: the tour loads them (Port 1495, HQ 4574 walls); ASan tour below.
+
+## b127 (2026-12-01): change the player's name (OPTIONS > GAME > PROFILE > NAME)
+- Player request: "include the option to change your name from the default". The NAME row (was information only) opens the
+  PS Vita's system keyboard: Cross on the row, or a tap anywhere on it ("{x} EDIT" at its right; the hint bar says
+  "EDIT NAME"). Title: "PLAYER NAME (LEAVE IT EMPTY FOR YOUR PS VITA USER NAME)", the current name in the box, 16 characters.
+- What is kept (main.c name_done): printable ASCII the HUD fonts draw, in upper case like every name in the game; no
+  { } | % \ " ` (the menus read braces as button prompts); single spaces, none at the ends. Saved to config.bin at once
+  (the OPTIONS window's CANCEL does not take it back) and used in the lobby bar, the scoreboard, kill feed, results and the
+  multiplayer rooms (net_name_init again). Enter on an empty box (or only spaces): back to the default, the Vita's user name
+  (b76). Enter on the default unchanged: still the default (it follows the Vita's user name).
+- MenuConfig.name_set (new, at the end: an older config.bin loads with 0): 1 = typed, kept as it is - a typed "OPERATOR"
+  is no longer replaced by the Vita's user name (cfg_check, net_name_init).
+- Front end only: the match's frames are not swapped for system dialogs, so OPTIONS from the pause menu shows the name as
+  an information row (mfe_name_on 0).
+- net_lobby.h: net_ime_open() shared by the room code and the name (net_ime_what), the result through net_name_done.
+  Host build: nui_name_enter reads HG_NAME (tests). Test switch "nametest" (file): seven typed names through name_done and
+  a reload, then the NAME row's path; config.bin is not written.
+- Host: nametest ("  mr. smith  " -> "MR. SMITH", "{x} bad|%s" -> "X BADS ...", "operator" -> kept "OPERATOR", 26
+  letters -> 16, "" and "   " -> the default, "a   b" -> "A B"); menu host captures fe_options_name, _long, _off,
+  fe_lobby_name_long (a 16 W name: shrunk to fit in OPTIONS, cut with "..." in the lobby bar), legibility 0 fails.
+- Host ASan tour b127: 17 of 17 maps in 786 s, 55450 frames, 0 ASan / UBSan / HOSTGL findings.
+
+## b128 (2026-12-01): spawns - the teams no longer start together, no spawning beside an enemy (Discord reports)
+- Players: "on Train Station the teams spawn together", the same in Ghost Assault, and spawn camping. Cause: team_bases()
+  split the spawn GROUPS with a 2-means on their centres. Train Station's east platform holds two lists 6 m apart (its
+  SpawnSystem.ssf is the older layout, read by the scan: 4238,-1429 and 4168,-820), about as far from the north base as from
+  the south one, and one went to each team. On the big maps groups spread over half the map (42 points over 160 m:
+  Berutalube, Ruined Tokyo, Underground) went whole to one team, their points among the other team's (Berutalube: 0 m apart).
+  Ghost Assault takes these bases on maps without Elimination points.
+- Now per spawn point (sp_team, spawn_team(i); team_of_group is gone): the compact groups (spread within 60 m) whose centres
+  are within 15 m form one place; the two places farthest apart are the bases; every other place goes to the nearer base, or
+  to neither ("shared", -1) when it is about as near to both (within 20 %); the points of the spread groups are judged one by
+  one the same way. Points A / B / shared and the two teams' nearest points: Train Station 11 / 10 / 22, 72 m (was 6 m);
+  Berutalube 90 / 88 / 45, 82 m (was 0); Ruined Tokyo 94 / 102 / 25, 16 m; Underground 49 / 64 / 23, 23 m; PSS9 16 / 5 / 6;
+  Ruined Night 8 / 4 / 12; Zio Plant 12 / 24 / 9; the two-base maps as before. Logged "team bases: ...".
+- team_spawn (the bots' respawn pick, the player's start and respawn): a random point of the team's own that is at least
+  20 m from every living enemy and not seen by one within 60 m (up to 8 tries spread over the list); else a shared point the
+  same way; else - the enemy holds them all - of the six points farthest from the enemies the first one no enemy sees. At
+  most 32 sight rays per pick. The match's first spawns (ts_fresh) take any point of the team's, as before. The player's
+  respawn used to take a random team point with no enemy check at all (its "farthest from the bots" loop only ran without
+  team bases).
+- tactics.h (base centres) and elim_game.h (Ghost Assault's sides from the bases): per point, shared points in neither.
+- Test switch "spawntest" (file): at each match start the player stands on 16 of team 1's points in turn and team_spawn(1)
+  picks; logged: the nearest pick, how many within 20 m, how many in the player's sight, how many different points.
+- Host ASan tour b128 with spawntest: 17 of 17 maps, 55607 frames, 0 findings. Camping test, nearest team 1 respawn / within
+  20 m / in the player's sight (of 16): Train Station 48 m / 0 / 0, Berutalube 24 / 0 / 0, Downtown 36 / 0 / 0, E-Center 42,
+  HQ 29, PSS9 44, Ruined Night 49, Ruined Tokyo 27, Underground 21, Urban 20, Zio Plant 32 (all 0 / 0). Port 9 m / 16 / 2 and
+  Ghost Storage 15 m / 8 / 2: two bases only, and in the test the whole other team still stands in its own base (the match's
+  first frame), so no point is far from every enemy; in play the other team leaves its base and that base is the pick.
+
+## b129 (2026-12-01): ladders checked against the PC data, the maneuver prompt (PC footage)
+- Ladder reports (Downtown wall rungs, Electronics Center): the PC's climbs are its authored special maneuvers
+  (Specialmaneuver.smf -> smf.txt, b87); a ladder without one was not climbable on the PC either. Found in the map files:
+  Downtown's world_lmap.nif has two rung ladders (tools: rung detector over the render meshes, 5+ bars 25-110 cm wide stacked
+  every 15-60 cm): one at 1395,3748 (6 rungs, 238-441) up the generator platform (floor 460) - its maneuver is #6 (face at
+  x 1392, top 520: climb onto the platform); the "wall rungs" at 3134,1213 (10 rungs, 81-522, a wall facing +y) have no
+  maneuver and nothing to stand on at their top (a 11 cm wall top at 610; the roof at 640 is 2 m off): decoration on the PC.
+  Downtown's WorldProperty.wpf places four "Ladder.nif" objects (types 1001-1004, glass hit effects; no such model in any
+  .dat; nothing ladder-like at their places): not ladders - unused. Electronics Center: no rung ladder in its meshes; its
+  climb is maneuver #3 (-2334,-3012: +197 onto the floor at 477).
+- Host smftest (now waits out a round's freeze: Downtown is a Demolition map, and its first maneuver was being tried while
+  jumping is off - the "NOT STARTED" of #0 was the test): Downtown #0-#3 run (#0 climbs +210 to the ledge at 500), E-Center
+  all 8 run (#3 the climb, +197, found its floor); the later ones of each run cross the round's reset / the map change.
+- The PC shows the keys of a maneuver over its spot (the user's footage, "TDM Electronics Center", 2:26-2:38: "[W]+[SPACE]"
+  and a small arrow down to the railing, from about 8 m away to standing at it, gone when looking away). The port showed
+  nothing outside the tutorial, so nobody could tell a climbable ladder from a decorative one. Now (player.h smf_prompt,
+  main.c smf_prompt_draw): the nearest maneuver within 6 m on the player's floor (70 cm), its way within 75 degrees of the
+  view and its spot ahead, no wall between the eye and the spot: "{ls}+{x}" (the jump glyph follows the button mapping) on a
+  dark plate, 24 px, with a cyan arrow down to the middle of the obstacle face's lower edge (a railing's top, a ladder's
+  first metre; at most 1.6 m over the zone); full strength inside the zone (a jump does it now), 0.45-0.85 by distance
+  outside; fades in / out in 0.15 s. Not in the tutorial (its own prompt), not scoped, not dead. Logged "maneuver prompt:
+  #n at x y z" when the spot changes.
+- Footage also checked for the shotguns (GitHub #11, "the KSG and the USS 12 feel weak at point blank"): the armory video's
+  range dummies take no visible damage and the clip shows no kills, so it cannot tell the damage; the numbers stay the
+  v2.0 bars (KSG 88, STA-12S2 107, USS 12 58 per shot, 8 pellets). Why the report: a bot has 100 health and no armour
+  (bots.h: only a remote player has the player's armour), so the STA-12S2 kills with one shot at close range (8 x 13.38 =
+  107) and the KSG (88) and the USS 12 (58) need two - the same order as the PC's bars. Not changed without footage of
+  PC kills with them.
+- Host ASan tour b129 with smftest: 17 of 17 maps, 55464 frames, 0 findings; 168 maneuvers ran and 10 did not, each of them
+  where the player was moved off the zone during its 3 s (a Demolition / Elimination round reset, the map change, the
+  tutorial's own steps: "ended" 3-80 m from the zone); 96 prompt spots logged.
+
+## b130 (2026-12-01): the data builder takes the August 2017 build of the game too (GitHub #2 / #3)
+- The user's second copy (Downloads\gits: Data + Shipping, GAME.exe linked 2017-08-28) is the last PC build - the one Steam
+  downloads today. The Desktop install the port was made from is the July 2017 build (GAME.exe linked 2017-07-12). GAME.exe is
+  Themida-packed in both (same section layout, entropy 7.98-7.99): not decompiled. The rest of Shipping is third-party
+  (BlackCipher / XIGNCODE anti-cheat, PhysX, FMOD, Awesomium, ffmpeg, Nexon / Steam client parts).
+- What differs (archive listings, names / sizes / CRCs; DB.dat and StringTable.dat stay encrypted and are not compared beyond
+  their sizes): map.dat 3 changed (the SafeZone_out.nif of Ghost Storage, Port, Urban: the same barrier quads and vertices,
+  re-exported), model.dat +18 / 7 changed (Borma / Maven / Togusa Summer colour maps, Motoko_ordinary04, Reiko_A's new hair,
+  Togusa_ordinary(03) TPS), weapon.dat +45 / 3 changed (the MP7 with its magazine and silencer, Summer / Watermelon /
+  Pineapple skins, M249_Body.nif re-rigged belt: Dummy03 -> Dummy03a + 11 nodes, CHROMA732), ui.dat +24 / -7 / 79 changed
+  (the menus' pictures renumbered, Table.ini, item pictures), Data/anim 5 renamed + 25 changed clips (MP7 reloads, knife
+  draw, the out-of-game pose set) and both networks, sac.fev / sac.h (+30 events: the MP7's whole set as weapon/pdw/MP7, the
+  Cyber Dive and shield dome changes) and one voice bank.
+- GitHub #2 ("Can't make files from my PC copy", Steam): the 37 rows extract.py reported missing are exactly the rows these
+  changes touch. Now: extract_alt.txt - 30 "alt" rows (the August versions, by name / size / CRC), 7 "drop" rows (pictures
+  the August menus no longer use) and 14 "add" rows (the pictures they use instead, plus 6 more the August movies name);
+  extract.py plan_rows() takes an alt row when the list's own entry is missing, then the drops and adds. Tested against both
+  installs on the user's PC: July 8660 of 8660 rows, 0 alternates (as before); August 8667 rows, 30 alternates, 14 added,
+  nothing missing.
+- vm/make_vm_weapon.py: 'rename' (bone name -> rig name) before the belt merges; the M249's rename={'Dummy03a':'Dummy03'}.
+  The August M249 then builds byte-identical to the July one (vm_m249.gvm, vm_mg33.gvm).
+- Converters run on both (the container's extracts, the August files overlaid): identical - hud.ghud, menu.ghud, the 19
+  mload / mthumb pictures, wpn_inspect.txt, vm_m249 / mg33 / m4a1 / pp2000, vm_knife.gfp, chr_og_f.gab, the Togusa skins but
+  two; different (the August build's own content) - chr_reiko(_hi, _a_camo).gvm (the new hair), chr_togusa_ordinary(03)_hi.gvm,
+  vm_knife.gvm (its new draw clips), chr_og_m.gab (the new pose clips), ovl.ghud, events.gev (2354 events: + the MP7's).
+  known_good_2017-08.sha256 holds their August hashes (and '~ size' rules); build_data.py's check takes either build's.
+- Audio from both (tools/audio, the August sac.fev and bank05 overlaid): the same 4309 sounds at the same rates and lengths;
+  one clip differs, is_shield_dome_start_out (the August one 11 samples shorter), so sfx_0.gsnd has an August hash. sfx_1 /
+  sfx_x, voice_0..2 / voice_x and the 119 audio/ streams come out byte-identical. audio_manifest.txt only names more events
+  (the August fev names the voice clips' events where the July one says _el); it is not checked.
+- The check, tested with both builds' outputs: July 611 of 611 identical; August 616 of 616 (615 identical, chr_og_m.gab by
+  its size rule); a corrupted ovl.ghud is reported DIFFERENT.
+- The August skins: vm/make_skins.py already builds every skin folder of the install; names SUMMER and CASUAL IV added, and
+  build_data.py copies the models chr_skins.txt / chr_hi.txt name that are not on the ship list (only that build has them).
+- Not taken: the MP7 (no v2.0 numbers for it: the armory video's SMG chapter ends with the UMP-45S1 and the rest is in the
+  encrypted DB.dat), the grenade skins.
+- b130 ON THE VITA (2026-12-01, pass 1): finished on its own, no dump; 12 of 17 maps (time limit) then all four training
+  programs. Every map 59.2-59.9 fps; worst Urban 52.9, E-Center 51.9, Train Station 51.9 (59.2 average there: to watch),
+  Ghost Storage 29.9 as always. Combat Training on the device: Hip Firing, 3 targets destroyed with 9 hits from the platform
+  (b124 range_col_open + b126 tutorial2.gclip, GitHub #5's comment). Seen: in the menu tour the operative DETAILS videos
+  tut_v3 / tut_v4 got no frame memory ("no cdram arena (vitaGL's pool is short)", 0 frames shown); the same files played
+  in the training programs later. Older logs have no such lines - not known whether it is new. To look at.
+
+## b131 (2026-12-01): anti-aliasing option, driving My Think Tank, the August build's last three files
+- OPTIONS > GRAPHICS > ANTI-ALIASING: MSAA 2X / OFF (player request: "the option to turn down anti aliasing"). vitaGL takes
+  the multisample mode once at vglInit, before the settings load, so main.c cfg_peek_aa reads MenuConfig.aa_off (new, end of
+  the struct; an older config.bin: 2X) from config.bin first; a change shows "(NEXT START)" until the game is started again
+  (menu_fe.h mfe_aa_run). Test runs (autoplay) keep 2X so their figures stay comparable; the msaaoff / msaa4 switches as before.
+- Driving My Think Tank (player request: "include the option to control and navigate tachikomas using the game's data
+  files"). The game's data has it: the tank's own clips for every move (walk_f / b / l / r, run, turn, jump, fall, land,
+  fire_start / loop / end, gren) and the cockpit's sounds in sac.fev (fp_tachi_boarding, fp_tachi_gatling_ready,
+  fp_tachi_fire_loop_01, fp_tachi_gatling_end, fp_tachi_canon_shot_02, fp_tachi_jump01-02, fp_tachi_land01-02,
+  fp_tachi_dmg_bullet_01-10) with the legs' tachi_drive_accel / loop / off and tachi_brake - all RAM sounds already in the
+  packs. (Tachikoma.swf is the PC's Think Tank parts / garage screen, not a cockpit HUD.)
+  - Getting in: USE held 0.5 s within 4.2 m of your own tank ("HOLD {square} DRIVE" over it), or at once as it lands with
+    OPTIONS > GAME > MY TACHIKOMA: YOU DRIVE (MenuConfig.tk_pilot; AUTO = it fights on its own, as before). Getting out:
+    CROUCH held 0.5 s; destroyed under you: out beside the wreck (tk_die -> tk_drive_exit).
+  - Driving (thinktank.h tk_drive_step, in place of the brain): the stick moves it where the camera looks while the body
+    turns after the camera (2.6 rad/s), SPRINT runs, JUMP jumps (jump / fall / land clips, the cockpit's sounds), FIRE spins
+    up the gatling and fires real rays at the crosshair's point (tk_drive_round: operators as 1.65 m capsules, enemy tanks
+    through tk_ray_team; 8 HP a round as the brain's, x2 on a tank), AIM fires the grenade launcher at that point (4.5 s
+    reload). The camera 5.2 m behind and above it (main.c tkd_camera, pulled in by walls); no arms, no gun counter, a tight
+    crosshair; the bottom prompt "{r} GATLING {l} GRENADE <reload> {x} JUMP HOLD {o} GET OUT" follows the button remapping.
+  - While inside: the bots do not see the player (BotTarget visible 0) and fight the tank (tk_bot_ext_*); blasts and skills
+    aimed at him hurt the tank (skw_damage, bot_dmg_to_player). Offline and as the host only (a client mirrors the host's
+    tanks). CONTROLS tab: three info rows (DRIVE MY TACHIKOMA, WHILE DRIVING, GET OUT).
+  - Test switch tkdrive (with autoplay, Terminal Conquest = the tour's Underground): in as it lands, 45 s of driving (an
+    enemy or the enemy's tank in sight: turn, gatling, a grenade every 6 s; none: along the map's navigation to the nearest
+    enemy with the tank's own path search, a burst and a grenade at 10-12 s), jumps every 7 s, then out; "tkdrive:" lines
+    every 5 s and a total. The tour waits on that map while it drives.
+- The cyborg's hands and arms (user: "see if there's anything you can do about the cyborg hands and arm models now with the
+  additional game files from the august build"): the August build adds and changes nothing for the cyborg or any hand
+  (model.dat: skins, Reiko's hair, two Togusa models; weapon.dat: the MP7 and skins, M249, CHROMA732). But its new knife
+  draw / holster clips change the cyborg's first-person knife arms: vm_knife_cy.gvm comes out otherwise from it, and b130's
+  check would have called it DIFFERENT. Rebuilding every converter that reads the first-person network from both builds
+  (make_vm_weapon all, make_wpn_snd, make_w3 all, make_vm_armlauncher; the July runs reproduce the reference): three more -
+  vm_knife_cy.gvm, vm_kriss.gvm (it borrows the M4A1's sprint, changed) and vm_kriss.gfp (8 % fewer indices: past the 5 %
+  rule). Their August hashes are in known_good_2017-08.sha256 (20 hashes, 1 rule).
+- known_good.sha256: 8 '~ gfp' rules were stale - the reference files themselves failed them (one mesh more since; ACR,
+  KRISS, L118, M249, M4A1, M4A1 RD, MP5, SCAR), so a PC rounding those guns differently would have seen DIFFERENT. Rewritten
+  from the reference files.
+- Test file tutprog.txt (1..4, host TUTPROG=): straight to that training program (tuttank = 4). Combat Training on the host:
+  Hip Firing, 3 targets destroyed, 9 hits.
+- Host: tkdrive on Underground alone - in as it landed, 112 m along the navigation to the enemy, 65 gatling rounds / 49 hits,
+  4 grenades, 6 jumps, 3 kills; the bots shot the tank (3000 -> 2402), not the player inside. ASan tour with tkdrive: 17 of 17
+  maps in 787 s, 0 ASan / UBSan / HOSTGL findings; its drive 44 rounds / 27 hits, 3 grenades, 3 kills. Menu host: the GRAPHICS
+  row reads "OFF (NEXT START)", the GAME row "YOU DRIVE"; captures fe_options_gfx_aa_off, fe_options_game_tk, legibility ok.
+  Vita build: 0 warnings (the code segment's gap to the next one is 15.6 KB now: b130 95.5 KB). NOT SEEN ON THE VITA YET.
+
+## b132 (2026-12-02): the players' reports on GitHub and in the Discord thread
+The user: "make sure you fix all the issues on GitHub and in the chat" ("the discord chat where people were reporting issues").
+The thread was read again from its first message to its newest (2026-11-29) in the desktop app's browser; reporters are not
+named here.
+- #10 (MENU PANELS AS STRIPES / MISSING, the results with no text): menu.h menu_tex_up - a texture upload that gets
+  GL_OUT_OF_MEMORY is deleted and reported (0) instead of drawing garbage; menu_tex_load then calls menu_room_hook once
+  (main.c fe_room_hook: drops the first-person gun cache; outside a match also the spare gun, the loadout's guns and the
+  map's world) and tries again, else logs "no graphics memory for it" and the panel is drawn plain. hud.h: a menu.ghud page
+  that found no memory is left out (hud_img skips its parts) instead of sampling a deleted texture; menu_fe.h fe_thumb_c
+  tries the map pictures again every 2 s. Test switch texoom: at the first match's end one HUD page and two menu textures
+  "fail" (host: restest + texoom, the results drawn, the pages logged, no crash).
+- #5 (INVISIBLE WALLS, the rest): <map>.gclip version 2 (tools/clipopen.c): the walls kept as bullet walls (a visible
+  surface over 10 % of them) that stand more than 2 m above what is visible of them stop bullets only up to 1 m above the
+  visible top ("cap"; the rest of the wall stops the player only). player.h load_col reads version 1 and 2; a capped wall's
+  triangle loses TF_BULLET and its part below the cap (tri_below: up to 2 pieces) is appended as a bullet-only copy. Caps per
+  map: Berutalube 48, Downtown 18, E-Center 22, Ghost Storage 26, HQ 16, Port 9, PSS9 16, Ruined Night 14, Ruined Tokyo 9,
+  Shooting Range 0, Train Station 6, tutorials 12 / 8 / 0, Underground 31, Urban 1, Zio Plant 10; the bits as b126. tools/
+  captest.c shoots under and over every cap (Downtown: 28 cut copies, 28 right). The 17 .gclip rebuilt on the user's PC from
+  its own maps (work\clip131), known_good updated.
+- #8 (AK47 IRON SIGHTS): make_vm_weapon.py aimed the AK47 at its notch's top edge; its sight is the front post's dots
+  (IS_AK47_E1_U / E2_U, "AK47_dot"), 0.6 deg lower. ads_offset 0.01,2.09,-15.6 (was 1.33); vm_ak47.gvm rebuilt (packed
+  2b2be1bd...), vm_ak47.gfp unchanged; params/weapons.txt changes only in the ak47 row (a whole regeneration would change the
+  MATEBA's reload: not done). The AK47 was the only dotted iron sight aimed at the wrong part (all iron sights checked).
+- #12 (LAN GUEST DROPPED): a Vita loads a map in 8-12 s and no packets went out meanwhile; the host dropped a guest after
+  5 s of silence, a guest its host after 4 s. Now: the loading screen sends a keep-alive every 0.5 s (net_loading_ping: the
+  host its lobby state, a guest its state) and for 40 s after a match starts (NL.start_t; a guest's own start when it sees
+  the match) or after a player joins (NetPeer.t_join) silence is allowed up to 40 s (NET_LOAD_GRACE). Host test: nettest.sh
+  LOAD_DELAY_i ("12" with the keep-alive, "12 1" without) - a guest 12 s slower (both ways) and a host 12 s slower: everyone
+  in, the match runs ("everyone is in ... 14.1 s wait"), 30 inputs / 30 snapshots a second afterwards. The ad-hoc error
+  0x80100601 comes from the system's network check dialog; not identified - needs two Vitas.
+- #1 (FLICK STICK): OPTIONS > CONTROLS > GYRO > FLICK STICK ON / OFF (MenuConfig.flick; turning it on turns gyro aim on
+  ALWAYS if it was off): the right stick pushed past 85 % turns the view to face where it points (eased over ~0.1 s), turning
+  the pushed stick turns the view with it, back under 70 % ends the flick; up / down aim is the gyro's. Test switch
+  flicktest: right -90.0 deg, then down -270.0, then up and round to down -447.0 (expected -90 / -270 / -450).
+- Discord, "No matter what weapon they use bots drop the m4a1": an enemy drops its own gun (bots[i].wpn). Only the loadout's
+  and the kept M4A1's first-person models are in memory (another one takes 0.56-0.84 s to load on the Vita: a freeze in a
+  fight), so a gun without one is shown on the ground with the bot's third-person model (bot_w3, already loaded) and is not
+  swappable; guns whose model is loaded swap as before. Ghost Assault: still no drops. Host tour: "drop: bot 3's mg33 (its
+  third-person model ...)", ksg, p90.
+- Discord, "some parts of the weapons dont have spawn effect applied to them, like the cm2010 scope": a viewmodel's hip-only
+  parts (blend 3: the sniper rifles' scope tubes, 802 + 1274 triangles on the CM2010, M99D, SA50, MM200, SEBURO SR, SEO90,
+  SR-V97, L118; the M4A1 RD's, ACR's and SCAR's sight housings) were left out of the hologram's hex overlay (and of the
+  camouflage's refraction) as late blends. vision.h vis_mesh_hip: vis_viewmodel includes them while they are drawn (not
+  aiming).
+- Discord, "The INFILTRATOR thingy should be above Motoko": the OPERATIVE screen's label over the operator shows the class
+  (its icon and name) over the operator's name; the skill keeps its block in the profile card (with DETAILS).
+- Discord, "in the operators screen characters turn pink and it then goes back to normal": not reproduced on the host (its
+  figures are skinned on the CPU; the Vita's on the GPU). Test runs now check it on the Vita: for 1.5 s after every figure
+  change the figure's box is read back every other frame and strongly magenta pixels counted ("pinkcheck:" lines, with the
+  mean brightness to show the read-back worked; host read-backs are empty).
+- Not changed, with the reasons: THE HACKED PICTURE (the cyber-dive victim's overlay) is the game's own 85 x 128 texture
+  cell, packed with all of its pixels; a sharper one would be new artwork - not made. PSS9'S REFLECTION MOVING WITH THE VIEW:
+  the game's environment maps are sphere maps generated in camera space (NiTextureEffect, coordinate generation 2), which
+  the PC draws the same way; left as the PC has it. CHOOSING A MAP AGAINST BOTS: CUSTOM MATCH (lobby) has GAME MODE, MAP,
+  limits, team size and bot skill; BOTS is the PC's quick match (a random map). GRAVITY: the port uses 14 m/s2 (jump apex
+  79 cm); no PC figure in the readable data - the reporter was asked whether falling or running feels off, no answer.
+  STAIRS: no map given (ladders: b129). The enemy shield's frame dip on Train Station (~45 fps with it filling the view):
+  its fill already skips quads that add under 3 / 255 (b50); needs a Vita measurement. Ragdolls, custom attachments,
+  achievements, the PSP game's missions: not in this build.
+- DETAILS videos tut_v3 / tut_v4 "no frame memory" in b130's log: that was the test run's frame-memory probe (it plays the
+  six training videos once each in a different allocation mode; modes 5 and 8 cannot work with vitaGL's pool short), not
+  the menus' playback (mode 1, 54-55 frames each). No change.
+- Host: ASan tour b132: 17 of 17 maps in 794 s, 55888 frames, 0 ASan / UBSan / HOSTGL findings (drops of the bots' own MG33,
+  KSG, P-90 seen). Menu host: fe_operatives, fe_operatives2, fe_options (with FLICK STICK), _buttons, _gfx, _game -
+  legibility 0 fails. Vita build: 0 warnings (code segment gap 11.5 KB). NOT SEEN ON THE VITA YET.
+
+## b133 (2026-12-02): pick up guns whose model is not loaded
+- User: "include the option to pick up guns you don't have loaded from the ground". b132's enemies drop their own gun, but only
+  the loadout's and the kept M4A1's first-person models are in memory, and a load takes 0.5-0.8 s on the Vita (b130-1: 557-840
+  ms a gun) - almost all of it reading the card and unpacking.
+- wpn.h: when the player comes within 9 m of a gun on the ground with no first-person model in memory (none in a slot, the
+  spare or weapon.h's cache), a thread (gitsfa_gunpf, priority 0x10000100 + 30, cores 1-2) reads vm_<gun>.gvm and .gfp and
+  unpacks them into memory (glz.h glz_slurp); once they are in, the drop can be picked up as any other (hold Square). The
+  pick-up builds the model from memory (glz_mem_fopen: model.h model_load / model_fp_load read it there) into the spare slot
+  (the gun kept for pick-ups goes; the cache keeps it when VRAM allows) and swaps it in; the gun put down stays on the ground
+  in the spare slot (and with the bots' third-person model once that slot is needed for another: wpn_w3_of). One gun is read
+  ahead at a time (the nearest; the one in memory is kept while it is within 15 m and nothing else is within 3 m); its memory
+  goes when the player walks away, at a map change and when the menus need room (fe_room_hook). Not started with under 24 MB
+  of the heap free; a gun that cannot be read twice is not tried again on that map; no thread: not offered. Never a load on
+  the main thread for it. Logged: "pick-up: <gun> read ahead in N ms ...", "built from memory in N ms".
+- OPTIONS > GAME > PICK UP GUNS: ANY GUN (default) / LOADED ONLY (MenuConfig.pick_off; an older config.bin: ANY GUN).
+- Test switch picktest (with autoplay): the player is put 0.8 m from such a gun, facing it, and holds Square; logged per gun.
+  Host: MG33-A, KSG-G1, P-90S1 picked up 0.37-0.48 s after arriving (0.35 s of that the Square hold); read ahead 2-14 ms
+  there (4.4-6.1 MB in memory a gun). ASan tour with picktest: 17 of 17 maps in 787 s, 55493 frames, 0 ASan / UBSan / HOSTGL
+  findings. Menu host fe_options_game: legibility 0 fails. Vita build: 0 warnings (code segment gap 4.6 KB).
+  NOT SEEN ON THE VITA YET: the Vita test should show the read-ahead times on the card and the main thread's build time.
+
+## b134 (2026-12-04): pick-ups built ahead a piece a frame (no freeze)
+- Vita b133-2 (picktest): the read-ahead worked (F2020, K22, M4A1: 1.07-1.31 s on its thread, no dropped frame), but the
+  pick-up built the model from memory in ONE FRAME: 375-516 ms (TEXCANARY "HITCH: a frame took 0.38 s"; that test run's
+  texture verification included). Also "kriss could not be read ahead" once late in the tour (no memory then: not offered).
+- model.h: model_load_file / model_fp_load_file take a MdDefer: with it they do no GL (the textures' levels, the meshes'
+  vertices and indices, the skin plans' buffers - skin.h skin_plan_build_ex(defer) / skin_plan_gl - are kept), so the
+  whole read, unpack and parse runs on wpn.h's thread; md_defer_step does the GL work a piece a call (the textures' names,
+  one texture with its levels, one mesh's buffers and skin plan, the light first-person meshes, the reflection picture's
+  settings). Without a MdDefer the loaders do exactly what they did (model_load / model_fp_load open the file and call them).
+- wpn.h: wpf_poll uploads the read model ~1.5 ms a frame (one piece at least); built (st 4) = pickable; the pick-up hands
+  the model to the spare slot (weapon.h wslot_adopt; wslot_finish is wslot_load_ptr's shared tail) - no load at the pick-up.
+  Graphics memory short during the upload: dropped, not offered. glz.h's in-memory file table (b133) is gone.
+- Host: picktest MG33-A / KSG-G1 / P-90S1 picked up; 19-22 pieces over 5-7 frames, 10.8-22.3 ms of the main thread in all,
+  3.1-7.9 ms in a frame at most (the host's GL stand-in hashes every upload); "into the spare slot in 0.0 ms". ASan tour
+  with picktest: 17 of 17 maps in 787 s, 55486 frames, 0 ASan / UBSan / HOSTGL findings, 9 guns built ahead. Vita build:
+  0 warnings (the code reached the next segment: build.sh's padding moved it, gap 128 KB). NOT SEEN ON THE VITA YET.
+
+## b135 (2026-12-04): the pick-up upload measured; textures in two pieces; nocanary switch
+- Vita b134-1 (picktest): KA-P5W, F2020, M4A1 picked up 1.8-2.1 s after arriving (read 1.1-1.3 s on the thread), but the
+  upload took 25 pieces over 12-15 frames, 278-434 ms of the main thread, 116-145 ms in one frame at most (fps 41 that
+  second), and the pick-up 3.5-41 ms. That run had the texture canary on (test runs: every upload is checked, tc_dxt_check
+  decodes each DXT level): its share was not measured.
+- md_defer_step: a texture is two pieces now (level 0; then the other levels with texup_rest). wpn.h logs, per gun, the
+  test run's texture checks' share (texcanary.h tc_chk_us + tc_ver_us) and the frame's worst without them, and the slowest
+  piece (what, KB, ms); the pick-up line too.
+- texcanary.h: a "nocanary" file turns the verification off in a test run (timings as in normal play); the PC's
+  gitsfa-test.sh knows the switch (ALL_MARKERS). Host: picktest 31 pieces over 7 frames, 2.5 ms a frame at most (slowest a
+  512 KB level 0, 2.3 ms); ASan 14000 frames with picktest: 0 findings. Vita build 0 warnings. NOT SEEN ON THE VITA YET.
+
+## b136 (2026-12-05): no read-back check of pick-up uploads in normal play
+- Vita b135-1 (picktest + nocanary: texture verification off): F2020, K22, M4A1 picked up 1.9-2.8 s after arriving; the
+  upload 169-244 ms of the main thread over 18-25 frames, the slowest piece always "a texture's other levels, 170 KB,
+  45-62 ms"; the pick-up itself 4.0-7.5 ms. The canary's time counters showed 0: the cost is texcanary.h's tc_dxt_check,
+  which is not a verification-only step - it reads each uploaded DXT level back from uncached GPU memory to compare it with
+  the source (b41's guard), and texup_rest re-checks level 0 after the chain grows (512 KB-1 MB read back).
+- texcanary.h tc_dxt_skip: md_defer_step sets it for its texture uploads unless TC_VERIFY (test runs without nocanary);
+  tc_dxt_check returns at once. The guard has found nothing since b41's staging alignment (tc_stage_align, kept): "0
+  differed from the source after the transfer" in all 80 map summaries of b120-b135. Map loads keep the check.
+- Host: picktest as b135 (2.5-3.5 ms a frame at most); ASan 9000 frames with picktest: 0 findings. Vita build: 0 warnings.
+  NOT SEEN ON THE VITA YET: MARKERS="picktest nomenutour nocanary" should show the slowest piece in single milliseconds.
+
+## b137 (2026-12-05): a pick-up texture in three pieces; the chain's growth measured
+- Vita b136-1 (picktest + nocanary): all 17 maps, no crash, the 4 known hitches only (Ghost Assault swaps t=383 / 461, the
+  quit). F2020, K22, M4A1 picked up 1.8-2.0 s after arriving; uploads 55-81 ms of the main thread over 18-25 frames, the
+  slowest piece 5.4-11.3 ms (b135: 45-62), almost always "a texture's other levels, 170 KB". The perf block covering each
+  upload had a worst frame of 17.1-24.4 ms (CPU) in 6 of 11 uploads: one late frame. Map fps as b133-1 (Train Station's
+  48 fps low is GPU-bound, 21 ms of fragment work on the route, with no upload near it).
+- vitaGL (its source, utils/gpu_utils.c gpu_alloc_compressed_texture): level 0 always starts a fresh block of level 0's
+  size; a later level past the chain grows it with vgl_realloc (sceClibMspaceRealloc), or - when the block cannot grow in
+  place - a new block and vgl_memcpy of the levels so far (512 KB of level 0 read out of uncached memory). DXT levels go
+  through the circular temp pool and sceGxmTransferCopy (linear -> swizzled), so the caller's data is free after the call.
+- model.h md_defer_step: a texture is three pieces now - level 0; the LAST level alone (the growth: logged moved / in
+  place from vglGetTexDataPointer before and after); the middle levels with one sceGxmTransferFinish at the end instead of
+  one a level (nothing reallocates after the growth; the sources are freed after that wait). wpn.h logs the slowest piece
+  of each kind and how many chains moved. Test runs (picktest): odd textures grow in level 0's piece instead (A/B: does an
+  immediate growth stay in place?).
+- Host: ASan 12000 frames with picktest: 0 findings; MG33-A, KSG-G1, P-90S1 picked up (the host's realloc always moves).
+  Vita build: 0 warnings (code segment gap 364 bytes, padded by build.sh).
+
+## b138 (2026-12-05): the pick-up texture's chain grown by the engine (DMA copy of level 0)
+- Vita b137-1 (picktest + nocanary; the A/B on): all 17 maps, no crash, 3 known hitches. Per piece: level 0 4.4-6.3 ms (512 KB),
+  middle levels with one wait 2.8-3.9 ms (was part of b136's 10 ms piece), the growth 5.9-8.8 ms when it moved (72 of 80 chains;
+  all 8 of the K22's first read-ahead grew in place: 0.6-3.3 ms), level 0 + growth in one piece 4.5-5.2 ms for 128 KB textures
+  and 17.9-18.3 ms for the SR-V97's 1 MB one. Late frames in the upload's perf block: 5 of 12 (18.6-25.8 ms). Map fps as b136
+  (Underground's 42 and the range's 48 lows are GPU-bound: 18-24 ms of fragment work, CPU 5-15 ms, no upload near).
+- The moving copy is sceClibMspaceRealloc's own (a CPU copy out of uncached memory, ~70 MB/s); vitaGL's DMA path (vgl_memcpy,
+  sceDmacMemcpy between mapped blocks) only runs when the pool's realloc fails.
+- model.h md_grow (in the growth piece): a block of the whole chain's size (vitaGL's count: 8 / 16 bytes per 4x4 block, sides
+  rounded to powers of two, every level, + 256) from vglForceAllocAligned(16, ..., GL_TRUE) - the allocator and alignment vitaGL
+  gives textures; level 0 copied by sceDmacMemcpy (both blocks below 0x81000000, as vgl_memcpy requires; else memcpy);
+  vglOverloadTexDataPointer; vglFree of the old block (never drawn; level 0's transfer finished a piece earlier). The last
+  level's glCompressedTexImage2D then reallocs to the chain's size inside the block (in place) and sets the full chain; logged
+  "in a block made here, copied by DMA". Test runs with the canary read level 0 back after the copy (tc_dxt_check). Switch file
+  growvgl: vitaGL grows it (b137). The A/B is off.
+- Host shim: vglForceAllocAligned, vglOverloadTexDataPointer (reports a pending transfer into the old block:
+  UPLOAD-PENDING-ON-OVERLOAD), sceDmacMemcpy; shim/psp2/kernel/dmac.h. Host: ASan 12000 frames with picktest 0 findings, every
+  chain in place in its block; plain 20000 frames with picktest: the pick-ups' level 0 read back after the copy, "0 differed".
+- Vita b138-1 (picktest, canary ON: correctness): 9 read-aheads, all picked up; "0 differed from the source after the
+  transfer" on every map and "0 of 37 textures changed" after play - level 0 read back after the DMA copy into the new block
+  (tc_dxt_check) is right for every pick-up texture; 80 chains in their own block, all in place. Its timings include the
+  canary's read-backs (43-103 ms "last level" pieces): the timing run is nocanary.
+- Data builder on the user's August copy (C:\GITSFA-11, the release's zip): the first run failed 15 steps (logos, intro, 13
+  colour gradings: numpy MemoryError, the intro's processes exit 1) - drive C: had 384 MB free (Windows could not grow its page
+  file); after freeing space (the user removed the source backups b80-b135, all inside b137's full bundle) the rerun did the
+  15 in 22 min. Check: 608 of 611 ok, DIFFERENT ghost_storage / port / urban.gelim: decoded (scratch dec.py) - spawns, zones,
+  safe points identical; the barriers the same quads in a rotated order (Urban: the last first; Ghost Storage the same) or
+  0.0002 apart (Port): the August SafeZone_out.nif re-exported. The engine only counts barriers (elim.h; elim_game.h logs
+  nbar). b130's August check had passed them because its container runs used the July map files for the elim step. Their
+  August hashes are in known_good_2017-08.sha256 now; the release's data builder zip = the b132 zip with that one entry
+  replaced (zip -9 update; every other entry byte-identical; not in tool_digest, so a finished work folder only re-checks):
+  gitsfa\work\release-b138, sha256 d24e443c...
+- From b138 the source backups on the PC are incremental (gitsfa-b137-to-b138.bundle on top of b137's full bundle, plus the
+  tree's tgz): 20 MB a build instead of ~700 MB.
+
+## b139 (2026-12-05): the DMA copier warmed up at start-up
+- Vita b138-2 (picktest + nocanary, the timing run): 9 read-aheads, all picked up, no crash, the 4 known hitches. Every growth
+  in its own block by DMA, in place, 1.1-2.1 ms (b137: 5.9-8.8 moved); slowest pieces now level 0 (4.6-6.9 ms, 512 KB) and a
+  mesh (4.1-5.7 ms); the uploads' perf blocks: worst frame 16.8-17.5 ms in 8 of 9 (no late frame). The exception is the run's
+  first pick-up (KA-P5W on Urban): its growth piece 53.6 ms, worst frame 61.8 ms - as in b138-1 (the first K22: +50 ms over the
+  others). A cost of the first sceDmacMemcpy or the first block of the run.
+- model.h md_dma_warm (main.c after "graphics started"): two 64 KB blocks of vitaGL's GPU pool, one DMA copy each way, timed and
+  logged ("dma warm-up: ..."); md_grow times its parts (the block, the DMA copy, the old block's free: md_gt, slowest since the
+  read-ahead started) and wpn.h adds them to the "slowest of each" line. Host: ASan 9000 frames with picktest, 0 findings.
+- Vita b139-1 (picktest + nocanary): warm-up "2 blocks 0.02 ms, first copy 0.15 ms, second 0.12 ms" - the DMA copier has no
+  first-call cost. 16 read-aheads, all picked up, no crash, 3 known hitches. Every growth 1.0-2.3 ms (block 0.02-0.03 ms, DMA
+  copy 0.45-1.74 ms, free 0.03-0.09 ms) except again the run's first (the F2020 on Urban): 56.5 ms, of which md_grow's parts
+  0.65 ms - the rest is inside the last level's glCompressedTexImage2D + sceGxmTransferFinish (vitaGL), once a run; one 67 ms
+  frame (2 late flips in that second). Every other upload's perf block: worst frame 17.1-17.3 ms (two blocks with 33.4 ms frames
+  had swap waits of 22-23 ms: GPU-bound frames, CPU 10-11 ms). Released as 1.1 with this; the first growth of a run is open
+  (next: time glCompressedTexImage2D and the transfer wait apart; a dummy growth at map load).
+
+## Release 1.1 prepared (2026-12-05)
+- README: "version 1.1 (build 136)", the new options (pick up any gun, gyro / flick stick, buttons, name, driving your
+  Tachikoma, anti-aliasing), "Updating from 1.0: make the data again" (the fixes in the data: .gclip walls, vm_mpx reloads,
+  vm_ak47 sights; 1.1 also starts with 1.0's data without them), known limits: no room type tried between two Vitas.
+- tools/release/v1.1: release-notes.md, replies/N.md for issues 1-12 (plan.txt: 1, 4-10 closed; 11, 12 answered and left
+  open; 2, 3 answered, already closed), discord.txt, vitadb/ (an "[UPDATE]" issue as VitaDB-contributions' other updates:
+  Name, Version, Changelog, Author, AI status, links, Requirements; the 1.0 submission was #343, closed), INSTALL.txt, and
+  update.sh: clone or pull ~/gitsfa-vita, the 1.1 public tree over it as one commit by the user's login (no-reply address),
+  release v1.1 with GITSFA-Vita.vpk (= b136) and the data builder zip (= work\release-b132, unchanged since b132), then -
+  after asking again - the issue comments and closes, then prints the Discord post. Tested with a mock gh and a local bare
+  repository holding the 1.0 tree: one commit (621-file tree, screenshots kept), the release with both files, 12 comments,
+  issues 1 and 4-10 closed; a second run changes nothing. No reporter is named in any of the texts.
+- PC: vita-agent-use\gitsfa-release-1.1 (the v1.0 folder gitsfa-release is left as it was).

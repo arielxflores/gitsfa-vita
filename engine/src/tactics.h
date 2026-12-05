@@ -17,7 +17,7 @@ static void tactics_frame(float dt) {
 static void tac_bases(void) {   // centres of the two team bases (team_bases' spawn groups), once per map
 	if (tac_nspawn == nspawn) return; tac_nspawn = nspawn; tac_bases_ok = 0;
 	float sx[2] = { 0 }, sy[2] = { 0 }; int n[2] = { 0 };
-	for (int i = 0; i < nspawn; i++) { int g = spawns[i].gi; if (!teams_ok || g < 0 || g >= 64) continue; int t = team_of_group[g]; sx[t] += spawns[i].x; sy[t] += spawns[i].y; n[t]++; }
+	for (int i = 0; i < nspawn; i++) { int t = spawn_team(i); if (t < 0) continue;   /* b128: per point; shared in neither */ sx[t] += spawns[i].x; sy[t] += spawns[i].y; n[t]++; }
 	if (n[0] && n[1]) { for (int t = 0; t < 2; t++) { tac_base[t][0] = sx[t] / n[t]; tac_base[t][1] = sy[t] / n[t]; } tac_bases_ok = 1; }
 }
 // what team `team` knows about its enemies: the freshest sighting or gunfire nearest to (x, y); 1 = found

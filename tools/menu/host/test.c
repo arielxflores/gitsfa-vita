@@ -39,6 +39,7 @@ static void swipe(float x, float y0, float y1) { for (int k = 0; k <= 6; k++) { 
 static int t_skin_n8(int op) { (void)op; return 8; }   // b103: stand-ins for main.c's skin hooks (the hint line at its longest)
 static const char *t_skin_name8(int op, int k) { (void)op; static const char *N[8] = { "STANDARD", "PHOENIX", "ARCTIC", "DESERT", "URBAN", "NIGHT", "ELITE", "CLASSIC" }; return N[k & 7]; }
 static int t_skin_gog1(int op, int k) { (void)op; (void)k; return 1; }
+static int t_name_calls; static void t_name_edit(void) { t_name_calls++; }   // b127: stand-in for main.c name_edit (the NAME row's keyboard)
 int main(int argc, char **argv) {
 	const char *data = argc > 1 ? argv[1] : "/root/gits/build/data/"; OUT = argc > 2 ? argv[2] : "/tmp/claude-0/menu-ui/cap";
 	int r = menu_init(data, mk); printf("menu_init %d ovl %d fe %d\n", r, menu_ovl, menu_fe);

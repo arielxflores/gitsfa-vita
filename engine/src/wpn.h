@@ -236,7 +236,11 @@ static int wpn_stealth_update(float dt, V3 pp, float *pyaw, float *pitch, int *d
 // so nothing is loaded during play.
 #define NDROP 6
 #define DROP_LIFE 30.f
-typedef struct { int on, def, ammo, res; float p[3], yaw, t, lit[3]; int fly; float v[3], roll, fly_t, fly_len, spin, fz0; } WDrop;   // b79: fly = thrown from the dying hands (v, the roll about the barrel)
+typedef struct { int on, def, ammo, res; float p[3], yaw, t, lit[3]; int fly; float v[3], roll, fly_t, fly_len, spin, fz0; int w3; } WDrop;   // b79: fly = thrown from the dying hands (v, the roll about the barrel)
+// b132 (Discord: "No matter what weapon they use bots drop the m4a1"): a dead enemy drops its own gun. When no first-person model of
+// that gun is loaded (only the loadout's and the kept M4A1 are: one takes 0.5-0.8 s to load on the Vita - a freeze in a fight),
+// the drop shows the bot's third-person model of it (bots.h bot_w3, loaded with the bots; w3 = its BOT_WPN index) and cannot be
+// swapped in; a gun whose first-person model is loaded swaps as before
 static WDrop wdrop[NDROP];
 // b79 (Paz video EP19 5:27.05-5:27.2): ~0.1 s after it leaves the hands the gun turns into a cyan hologram (the texture tinted
 // cyan, hexagon cells, bright edges - the spawn hologram's look) and stays one: a pick-up. main.c points this at vision.h.
@@ -255,40 +259,141 @@ static WSlot *wpn_holder(int def) {   // a loaded model of weapon def
 	for (int s = 0; s < WS_N; s++) if (wsl[s].ok && wsl[s].def == def) return &wsl[s];
 	return wspare.ok && wspare.def == def ? &wspare : NULL;
 }
+// b132 (user: "include the option to pick up guns you don't have loaded from the ground"): a gun on the ground whose first-person
+// model is not in memory (the bots' own guns, b132) is BUILT AHEAD while the player walks up to it: when he comes within 9 m of
+// it, a low-priority thread (wpf) reads vm_<gun>.gvm / .gfp from the card, unpacks and parses them (model.h's GL-free read:
+// b133-2 on the Vita, 1.0-1.3 s), then the main thread uploads the textures and buffers a piece a frame (md_defer_step, at
+// most ~1.5 ms of a frame: b133-2's first cut built the whole model at the pick-up, 375-516 ms in one frame); once it is
+// built, the drop can be picked up like any other (hold Square): the spare slot takes the model (the M4A1 kept for pick-ups
+// goes) and it is swapped in. One gun is read ahead at a time; the buffers go when the player walks away (15 m), at a map change, and when
+// the menus need the memory. Without memory for it (24 MB of the heap kept free) or a thread: not offered, never a freeze.
+// OPTIONS > GAME > PICK UP GUNS: ANY GUN (this) / LOADED ONLY (as b132's first cut: only guns whose model is loaded).
+static int wpn_pick_any = 1;   // main.c: !cfg.pick_off
+static char wpn_dir[128];
+extern int _newlib_heap_size_user;
+static int wpn_w3_of(int def) { if (def < 0) return -1; for (int k = 0; k < NBOT_WPN; k++) if (bot_w3_ok[k] > 0 && !strcmp(BOT_WPN[k].sh, wdef[def].sh)) return k; return -1; }
+// st: 0 none, 1 reading (its thread), 2 read (the main thread uploads it a piece a frame), 3 failed, 4 built (ready to pick up)
+static struct { volatile int st; int def, nfail, fail_def, nstep, nframe, piece_kind; SceUID th; Model M; MdDefer D; char p[2][224]; unsigned us, up_us, up_worst, up_worst_nc, piece_us, piece_bytes, chk_us, kmax[8], kbytes[8], ngrow, nmoved, mv_worst, ip_worst, nown, ndma; double t0; } wpf = { .def = -1, .fail_def = -1, .th = -1 };
+static int wpf_entry(SceSize args, void *argp) {   // (its own thread: no GL, no logp, no rand - model.h's GL-free read)
+	(void)args; (void)argp; uint64_t t0 = sceKernelGetSystemTimeWide(); size_t n = 0; int r = -1;
+	unsigned char *b = glz_slurp(wpf.p[0], &n);
+	if (b) { FILE *f = fmemopen(b, n, "rb"); if (f) r = model_load_file(&wpf.M, f, &wpf.D); free(b); }
+	if (r >= 0 && !wvm_fp_off && (b = glz_slurp(wpf.p[1], &n))) { FILE *f = fmemopen(b, n, "rb"); if (f) model_fp_load_file(&wpf.M, f, &wpf.D); free(b); }   // (the .gfp is optional)
+	if (r < 0) { model_free(&wpf.M); md_defer_free(&wpf.D); }
+	wpf.us = (unsigned)(sceKernelGetSystemTimeWide() - t0);
+	__atomic_store_n(&wpf.st, r >= 0 ? 2 : 3, __ATOMIC_RELEASE); return 0;
+}
+static void wpf_join(void) { if (wpf.th >= 0) { sceKernelWaitThreadEnd(wpf.th, NULL, NULL); sceKernelDeleteThread(wpf.th); wpf.th = -1; } }
+static void wpf_drop(void) {   // (waits for a read still running: map changes, the menus)
+	wpf_join(); model_free(&wpf.M); md_defer_free(&wpf.D); memset(&wpf.M, 0, sizeof(wpf.M)); wpf.st = 0; wpf.def = -1;
+}
+static int wpf_ready(int def) { return def >= 0 && wpf.def == def && __atomic_load_n(&wpf.st, __ATOMIC_ACQUIRE) == 4; }
+static int wpn_in_cache(int def) {
+#ifdef WCACHE_N
+	for (int k = 0; k < WCACHE_N; k++) if (wcache[k].ok && wcache[k].def == def) return 1;
+#endif
+	(void)def; return 0;
+}
+static int wpn_heap_room(void) {   // the heap's free bytes (newlib: what is not in use of its fixed size)
+#ifdef HG_HOST
+	return 0x7FFFFFFF;   // (the host's heap is the whole process's: no fixed size to measure against)
+#else
+	struct mallinfo mi = mallinfo(); long f = (long)_newlib_heap_size_user - (long)mi.uordblks; return f > 0x7FFFFFFF ? 0x7FFFFFFF : (int)f;
+#endif
+}
+static void wpf_start(int def) {
+	if (wpf.th >= 0 || def < 0) return;
+	if (wpf.def == def && wpf.st >= 2) return;
+	if (def == wpf.fail_def && wpf.nfail >= 2) return;   // (missing / no memory twice: not again on this map)
+	if (wpn_heap_room() < (24 << 20)) return;
+	wpf_drop(); wpf.def = def; wpf.nstep = wpf.nframe = 0; wpf.up_us = wpf.up_worst = wpf.up_worst_nc = wpf.piece_us = wpf.piece_bytes = wpf.chk_us = 0; wpf.piece_kind = 0;
+	memset(wpf.kmax, 0, sizeof(wpf.kmax)); memset(wpf.kbytes, 0, sizeof(wpf.kbytes)); memset(md_gt, 0, sizeof(md_gt)); wpf.ngrow = wpf.nmoved = wpf.mv_worst = wpf.ip_worst = wpf.nown = wpf.ndma = 0;
+	snprintf(wpf.p[0], sizeof(wpf.p[0]), "%svm_%s.gvm", wpn_dir, wdef[def].sh); snprintf(wpf.p[1], sizeof(wpf.p[1]), "%svm_%s.gfp", wpn_dir, wdef[def].sh);
+	wpf.st = 1; wpf.t0 = sceKernelGetProcessTimeWide() / 1e6;
+	SceUID th = sceKernelCreateThread("gitsfa_gunpf", wpf_entry, 0x10000100 + 30, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2, NULL);
+	if (th < 0 || sceKernelStartThread(th, 0, NULL) < 0) { if (th >= 0) sceKernelDeleteThread(th); wpf.st = 3; wpf.fail_def = def; wpf.nfail = 9; logp("pick-up: no thread to read %s ahead (0x%08X): not offered\n", wdef[def].sh, th); return; }
+	wpf.th = th;
+}
+// per frame: a finished read is logged and its thread goes; a read model is uploaded a piece at a time (about 1.5 ms of this
+// frame at most; one piece at least: a texture with its levels, or a mesh's buffers)
+static void wpf_poll(void) {
+	if (wpf.th >= 0 && __atomic_load_n(&wpf.st, __ATOMIC_ACQUIRE) >= 2) {
+		wpf_join();
+		if (wpf.st == 2) logp("pick-up: %s read ahead in %.0f ms on its thread (%d textures, %d meshes: uploading a piece a frame)\n", wdef[wpf.def].sh, wpf.us / 1000.0, wpf.M.ntex, wpf.M.nmesh);
+		else { if (wpf.fail_def == wpf.def) wpf.nfail++; else { wpf.fail_def = wpf.def; wpf.nfail = 1; } logp("pick-up: %s could not be read ahead (missing or no memory)\n", wdef[wpf.def].sh); }
+	}
+	if (wpf.th >= 0 || wpf.st != 2) return;
+	uint64_t t0 = sceKernelGetSystemTimeWide(), t = t0, c0 = tc_chk_us + tc_ver_us; int r = 0;
+	do { uint64_t p0 = t; r = md_defer_step(&wpf.M, &wpf.D); wpf.nstep++; t = sceKernelGetSystemTimeWide();
+		if (t - p0 > wpf.piece_us) { wpf.piece_us = (unsigned)(t - p0); wpf.piece_kind = wpf.D.last_kind; wpf.piece_bytes = wpf.D.last_bytes; }
+		int lk = wpf.D.last_kind & 7; unsigned pu = (unsigned)(t - p0);   // b137: the slowest piece of each kind, and the chains' growth (moved or in place)
+		if (pu > wpf.kmax[lk]) { wpf.kmax[lk] = pu; wpf.kbytes[lk] = wpf.D.last_bytes; }
+		if (lk >= 6) { wpf.ngrow++; wpf.nown += wpf.D.last_own; wpf.ndma += wpf.D.last_dma; if (wpf.D.last_moved) { wpf.nmoved++; if (pu > wpf.mv_worst) wpf.mv_worst = pu; } else if (pu > wpf.ip_worst) wpf.ip_worst = pu; }
+	} while (r == 0 && t - t0 < 1500);
+	unsigned us = (unsigned)(t - t0), chk = (unsigned)(tc_chk_us + tc_ver_us - c0); wpf.up_us += us; wpf.chk_us += chk; wpf.nframe++;
+	if (us > wpf.up_worst) wpf.up_worst = us; if (us - (chk < us ? chk : us) > wpf.up_worst_nc) wpf.up_worst_nc = us - (chk < us ? chk : us);
+	if (r < 0) { logp("pick-up: %s: no graphics memory for it (%d pieces in): not offered\n", wdef[wpf.def].sh, wpf.nstep); int d = wpf.def; wpf_drop(); wpf.def = d; wpf.st = 3; wpf.fail_def = d; wpf.nfail = 9; return; }
+	if (r == 1) { md_defer_free(&wpf.D); wpf.st = 4;
+		static const char *const kn[8] = { "-", "a texture's level 0", "a texture's middle levels", "a mesh", "the light meshes", "the end", "a texture's last level (the chain grows)", "a texture's level 0 + last level" };
+		logp("pick-up: %s uploaded in %d pieces over %d frames: %.1f ms of the main thread (%.1f ms in a frame at most); the test run's texture checks %.1f ms of it (%.1f ms a frame at most without them); slowest piece %s, %u KB, %.1f ms\n",
+			wdef[wpf.def].sh, wpf.nstep, wpf.nframe, wpf.up_us / 1000.0, wpf.up_worst / 1000.0, wpf.chk_us / 1000.0, wpf.up_worst_nc / 1000.0, kn[wpf.piece_kind >= 0 && wpf.piece_kind < 8 ? wpf.piece_kind : 0], wpf.piece_bytes >> 10, wpf.piece_us / 1000.0);
+		logp("pick-up: %s slowest of each: level 0 %.1f ms (%u KB), last level %.1f ms (%u KB), middle levels %.1f ms (%u KB), level 0 + last %.1f ms (%u KB), mesh %.1f ms (%u KB); %u chains grew (%u in a block made here, %u of them copied by DMA), %u moved (slowest %.1f ms), %u in place (slowest %.1f ms); the growth's slowest parts: block %.2f ms, DMA copy %.2f ms, free %.2f ms\n",
+			wdef[wpf.def].sh, wpf.kmax[1] / 1000.0, wpf.kbytes[1] >> 10, wpf.kmax[6] / 1000.0, wpf.kbytes[6] >> 10, wpf.kmax[2] / 1000.0, wpf.kbytes[2] >> 10, wpf.kmax[7] / 1000.0, wpf.kbytes[7] >> 10,
+			wpf.kmax[3] / 1000.0, wpf.kbytes[3] >> 10, wpf.ngrow, wpf.nown, wpf.ndma, wpf.nmoved, wpf.mv_worst / 1000.0, wpf.ngrow - wpf.nmoved, wpf.ip_worst / 1000.0, md_gt[0] / 1000.0, md_gt[1] / 1000.0, md_gt[2] / 1000.0); }
+}
+// the spare slot takes gun def from what is in memory (built ahead or kept in weapon.h's cache): 0 ok
+static int wpn_spare_take(int def) {
+	if (wpn_holder(def)) return 0;
+	SceUInt64 t0 = sceKernelGetProcessTimeWide();
+	if (wpf_ready(def)) { uint64_t c0 = tc_chk_us + tc_ver_us; wslot_adopt(&wspare, def, &wpf.M); wpf_drop();
+		logp("pick-up: %s into the spare slot in %.1f ms (the test run's texture checks %.1f ms of it)\n", wdef[def].sh, (sceKernelGetProcessTimeWide() - t0) / 1000.0, (tc_chk_us + tc_ver_us - c0) / 1000.0); return 0; }
+	if (!wpn_in_cache(def)) return -1;
+	int r = wslot_load_ptr(&wspare, def, wpn_dir);
+	logp("pick-up: %s from the kept guns in %.1f ms%s\n", wdef[def].sh, (sceKernelGetProcessTimeWide() - t0) / 1000.0, r < 0 ? " (FAILED)" : "");
+	if (r < 0) { wspare.def = -1; return -1; }
+	return 0;
+}
 // after loadout_load (map start): keep the bots' gun loaded when no slot has it; clear the ground
 static void wpn_spare_prepare(const char *dir, int want) {
 	memset(wdrop, 0, sizeof(wdrop)); wpn_pick = -1; memset(wpn_bot_dead, 0, sizeof(wpn_bot_dead)); wst.on = 0; wscope.zoom = 0;
+	snprintf(wpn_dir, sizeof(wpn_dir), "%s", dir); wpf_drop(); wpf.fail_def = -1; wpf.nfail = 0;
 	wpn_bot_def = wdef_find("m4a1");
 	if (!want || wpn_bot_def < 0) { wslot_free_ptr(&wspare); return; }
 	for (int s = 0; s < WS_N; s++) if (wsl[s].ok && wsl[s].def == wpn_bot_def) { wslot_free_ptr(&wspare); return; }
 	if (wspare.ok && wspare.def == wpn_bot_def) return;
 	if (wslot_load_ptr(&wspare, wpn_bot_def, dir) < 0) wspare.def = -1;
 }
-static void wpn_drop_add(int def, const float *p, float yaw, int ammo, int res) {
-	if (def < 0 || !wpn_holder(def)) return;
+static WDrop *wpn_drop_new(int def, int w3, const float *p, float yaw, int ammo, int res) {
+	int held = def >= 0 && wpn_holder(def) != NULL;
+	if (w3 < 0 || w3 >= NBOT_WPN || bot_w3_ok[w3] <= 0) w3 = wpn_w3_of(def);   // (b132: a gun the player threw down too - shown with it once its own model goes)
+	if (!held && w3 < 0) return NULL;
 	int k = 0; for (int i = 0; i < NDROP; i++) { if (!wdrop[i].on) { k = i; break; } if (wdrop[i].t > wdrop[k].t) k = i; }
-	WDrop *d = &wdrop[k]; memset(d, 0, sizeof(*d)); d->on = 1; d->def = def; d->ammo = ammo; d->res = res; d->yaw = yaw;
+	WDrop *d = &wdrop[k]; memset(d, 0, sizeof(*d)); d->on = 1; d->def = def; d->ammo = ammo; d->res = res; d->yaw = yaw; d->w3 = w3;
 	V3 o = v3(p[0], p[1], p[2] + 60); float h = raycast(o, v3(0, 0, -1), 200, NULL, NULL);
 	d->p[0] = p[0]; d->p[1] = p[1]; d->p[2] = h >= 0 ? o.z - h : p[2];
 	light_at(d->p[0], d->p[1], d->p[2] + 20, d->lit);
+	return d;
 }
+static void wpn_drop_add(int def, const float *p, float yaw, int ammo, int res) { wpn_drop_new(def, -1, p, yaw, ammo, res); }
 // b79 (Paz video EP19 5:26.9-5:27.1: the gun leaves the dying enemy's hands, tumbles away and lands): the drop starts in the
 // hands (f: 35 cm in front of the feet; chest height = f[2] + 105) and flies off away from the player (pp), up and turning
-static void wpn_drop_throw(int def, const float *f, float yaw, V3 pp, int ammo, int res) {
-	wpn_drop_add(def, f, yaw, ammo, res);
-	WDrop *d = NULL; for (int k = 0; k < NDROP; k++) if (wdrop[k].on && wdrop[k].t == 0 && !wdrop[k].fly && wdrop[k].def == def) d = &wdrop[k];
+static void wpn_drop_throw_w3(int def, int w3, const float *f, float yaw, V3 pp, int ammo, int res) {
+	WDrop *d = wpn_drop_new(def, w3, f, yaw, ammo, res);
 	if (!d) return;
 	float fx = f[0] - pp.x, fy = f[1] - pp.y, fl = sqrtf(fx * fx + fy * fy) + 1e-3f, z0 = f[2] + 105, floor_ = d->p[2], vz = 260;
 	d->fly = 1; d->fz0 = floor_; d->p[0] = f[0]; d->p[1] = f[1]; d->p[2] = z0; d->v[0] = fx / fl * 170; d->v[1] = fy / fl * 170; d->v[2] = vz;
 	float h = z0 - floor_; d->fly_len = (vz + sqrtf(vz * vz + 2 * 980 * fmaxf(h, 0))) / 980; d->fly_t = 0; d->roll = -1.5708f; d->spin = (rand() & 1 ? 1 : -1) * (2.0f + 1.5f * (rand() % 100) / 100.f);
 }
+static void wpn_drop_throw(int def, const float *f, float yaw, V3 pp, int ammo, int res) { wpn_drop_throw_w3(def, -1, f, yaw, pp, ammo, res); }
 // per frame: new drops from dead bots, ageing, the drop in reach (pp = the player's feet, pyaw = view yaw)
 static void wpn_drops_update(float dt, V3 pp, float pyaw) {
 	for (int i = 0; i < nbot && i < NBOT_MAX; i++) {
 		int dead = bots[i].state == BS_DEAD;
-		if (dead && !wpn_bot_dead[i] && bots[i].team != 0 && wpn_bot_def >= 0) {   // enemies drop their gun (allies' guns would clutter the ground)
+		if (dead && !wpn_bot_dead[i] && bots[i].team != 0 && wpn_bot_def >= 0) {   // enemies drop their gun (allies' guns would clutter the ground; Ghost Assault: none)
 			float f[3] = { bots[i].pl.pos.x + 35 * cosf(bots[i].pl.yaw), bots[i].pl.pos.y + 35 * sinf(bots[i].pl.yaw), bots[i].pl.pos.z };
-			const WDef *D = &wdef[wpn_bot_def]; wpn_drop_throw(wpn_bot_def, f, bots[i].pl.yaw + 1.2f, pp, D->mag, D->mag * 2);
+			int w = bots[i].wpn >= 0 && bots[i].wpn < NBOT_WPN ? bots[i].wpn : 0, def = wdef_find(BOT_WPN[w].sh);   // b132: its own gun
+			if (def >= 0) { const WDef *D = &wdef[def]; wpn_drop_throw_w3(def, w, f, bots[i].pl.yaw + 1.2f, pp, D->mag, D->mag * 2);
+				static int nlog; if (nlog < 6) { nlog++; logp("drop: bot %d's %s (%s)\n", i, BOT_WPN[w].sh, wpn_holder(def) ? "can be picked up" : "its third-person model: shown, not swappable"); } }
 		}
 		wpn_bot_dead[i] = dead;
 	}
@@ -304,15 +409,22 @@ static void wpn_drops_update(float dt, V3 pp, float pyaw) {
 			static int nl_; if (nl_ < 3) { nl_++; logp("  gun drop: thrown from the hands, landed after %.2f s (b79)\n", d->fly_t); } }
 		if (d->fly_t > 3) { d->fly = 0; d->roll = 0; }
 	}
+	wpf_poll(); int pf_want = -1, pf_keep = 0; float pf_d = 1e9f;
 	for (int i = 0; i < NDROP; i++) {
 		WDrop *d = &wdrop[i]; if (!d->on) continue; d->t += dt; if (d->fly) continue;
-		if (d->t > DROP_LIFE || !wpn_holder(d->def)) { d->on = 0; continue; }
+		if (d->t > DROP_LIFE || (!wpn_holder(d->def) && d->w3 < 0)) { d->on = 0; continue; }
 		float dx = d->p[0] - pp.x, dy = d->p[1] - pp.y, dz = d->p[2] - pp.z, hd = sqrtf(dx * dx + dy * dy);
+		if (!wpn_holder(d->def) && !wpn_in_cache(d->def)) {   // b132: no first-person model in memory - read it ahead as the player comes near
+			if (wpn_pick_any && fabsf(dz) < 400) { if (hd < 1500 && d->def == wpf.def) pf_keep = 1; if (hd < 900 && hd < pf_d) { pf_d = hd; pf_want = d->def; } }
+			if (!(wpn_pick_any && wpf_ready(d->def))) continue;   // shown, not swappable yet
+		}
 		if (hd > 130 || fabsf(dz) > 90) continue;
 		float a = atan2f(dy, dx) - pyaw; while (a > 3.14159265f) a -= 6.2831853f; while (a < -3.14159265f) a += 6.2831853f;
 		if (hd > 45 && fabsf(a) > 1.1f) continue;   // in front, or right under the feet
 		if (hd < bd) { bd = hd; wpn_pick = i; }
 	}
+	if (pf_want >= 0 && !(pf_keep && wpf.def != pf_want && pf_d > 300)) wpf_start(pf_want);   // (the nearest such gun; the one in memory is kept while it is the nearer)
+	else if (!pf_keep && wpf.def >= 0 && wpf.th < 0) wpf_drop();   // walked away (15 m): the memory goes
 }
 // Square handling near a drop: a tap reloads (on release), holding 0.35 s picks up. Returns 1 when the swap should happen.
 static int wpn_pick_input(int sq_held, int *want_reload, float dt) {
@@ -331,7 +443,9 @@ static int wpn_pick_up(V3 pp, float pyaw) {
 		w->res += d->ammo + d->res; if (w->res > wdef[d->def].res * 2) w->res = wdef[d->def].res * 2;
 		d->on = 0; ev_play("ui/ghost_ammo_pickup", NULL); wpn_pick = -1; return -1;
 	}
-	WSlot *h = wpn_holder(d->def); if (!h || h == w || !w->ok) return -1;
+	if (!w->ok) return -1;
+	if (!wpn_holder(d->def) && wpn_spare_take(d->def) < 0) return -1;   // b132: built now from what was read ahead (or kept)
+	WSlot *h = wpn_holder(d->def); if (!h || h == w) return -1;
 	WSlot t = *w; *w = *h; *h = t; wslot_fix(w); wslot_fix(h);
 	int od = h->def, oa = h->ammo, orr = h->res;   // the gun we had
 	w->ammo = d->ammo; w->res = d->res; d->on = 0;
@@ -344,7 +458,17 @@ static int wpn_pick_up(V3 pp, float pyaw) {
 static MBone wpn_gpose[96];
 static void wpn_drops_draw(const float *VP, const float *fogc) {
 	for (int i = 0; i < NDROP; i++) {
-		const WDrop *d = &wdrop[i]; if (!d->on) continue; WSlot *h = wpn_holder(d->def); if (!h || h->grip < 0 || h->m.nb > 96 || h->c[CL_IDLE] < 0) continue;
+		const WDrop *d = &wdrop[i]; if (!d->on) continue; WSlot *h = wpn_holder(d->def);
+		if (!h && d->w3 >= 0 && d->w3 < NBOT_WPN && bot_w3_ok[d->w3] > 0) {   // b132: the bot's third-person model (its own space: x = barrel, y = left, z = top, the grip at 0)
+			float c = cosf(d->yaw), s = sinf(d->yaw), Wg[9] = { c, s, 0, 0, 0, 1, s, -c, 0 };
+			if (d->fly || d->roll != 0) { float cr = cosf(d->roll), sr = sinf(d->roll), y_[3] = { 0, 0, 1 }, z_[3] = { s, -c, 0 };
+				for (int r = 0; r < 3; r++) { Wg[3 + r] = y_[r] * cr + z_[r] * sr; Wg[6 + r] = -y_[r] * sr + z_[r] * cr; } }
+			float o[3] = { d->p[0], d->p[1], d->p[2] + (d->fly ? 0 : 4.0f) }, pal[12];
+			for (int r = 0; r < 3; r++) { for (int k = 0; k < 3; k++) pal[r * 4 + k] = Wg[k * 3 + r]; pal[r * 4 + 3] = o[r]; }
+			float tint[4] = { fminf(1.4f, d->lit[0] * 1.1f), fminf(1.4f, d->lit[1] * 1.1f), fminf(1.4f, d->lit[2] * 1.1f), 1 }, ld[4] = { 0.25f, 0.2f, 1, 0 };
+			glDisable(GL_CULL_FACE); model_draw_pal(&bot_w3[d->w3], VP, pal, 1, ld, tint, fogc, NULL); glEnable(GL_CULL_FACE);
+			continue; }
+		if (!h || h->grip < 0 || h->m.nb > 96 || h->c[CL_IDLE] < 0) continue;
 		model_sample(&h->m, h->c[CL_IDLE], 0, wpn_gpose); const MBone *G = &wpn_gpose[h->grip];
 		// Grip space: x = barrel, z = top of the gun, y = its left. World: barrel along yaw, the left side up.
 		float c = cosf(d->yaw), s = sinf(d->yaw), Wg[9] = { c, s, 0, 0, 0, 1, s, -c, 0 };   // columns: images of grip x, y, z

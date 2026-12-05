@@ -262,7 +262,9 @@ static void rh_scoreboard(const char *mode, const char *goal, const char *map, c
 	// right: the two teams (the player's first), columns: operator, name, score, kills, deaths
 	for (int sd = 0; sd < 2; sd++) {
 		float y = 98 + sd * 210; const float *TC = sd ? RD : CY; char b[16];
-		snprintf(b, sizeof(b), "%d", sd ? scoreE : scoreA); rh_text(360, y + 8, 32, 0, TC, b); rh_text(396, y + 4, 24, 0, TC, rh_lbl_a && rh_lbl_e ? (sd ? rh_lbl_e : rh_lbl_a) : sd ? "GHOST A" : "GHOST B");   // (b63 Ghost Assault: CYBORG / GHOST)
+		snprintf(b, sizeof(b), "%d", sd ? scoreE : scoreA); rh_text(360, y + 8, 32, 0, TC, b);
+		float lx_ = fmaxf(396, 360 + hud_text_w(b) * 32 + 12);   // b124 (Discord: "in the scoreboard in tdm score and team names overlap"): the team's name starts after its score, however many digits (TDM's 8000)
+		rh_text(lx_, y + 4, 24, 0, TC, rh_lbl_a && rh_lbl_e ? (sd ? rh_lbl_e : rh_lbl_a) : sd ? "GHOST A" : "GHOST B");   // (b63 Ghost Assault: CYBORG / GHOST)
 		rh_text(452, y + 32, 20, 0, G, "Nickname"); rh_text(728, y + 32, 20, 1, G, "Score"); rh_text(818, y + 32, 20, 1, G, "Kills"); rh_text(908, y + 32, 20, 1, G, "Deaths");
 		rh_rect(352, y + 38, 912, y + 39, LN);
 		int r = 0;

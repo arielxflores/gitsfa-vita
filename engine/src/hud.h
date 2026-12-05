@@ -192,6 +192,8 @@ static void hud_trim_atlas(int t, const unsigned char *px) {
 static void hud_use(int pack) { if (pack >= 0 && pack < hud_npack && HP != &hud_pack[pack]) { hud_flush(); HP = &hud_pack[pack]; } }
 // loads a .ghud into a new pack and makes it current; returns the pack index (<0 on error)
 #include "glz.h"   // perf b56: packed HUD packs
+static int hud_fail_page = -1;   // test switch texoom: this page of the next pack acts as if no graphics memory was found
+static int hud_oom;   // b124: pages whose upload found no graphics memory (counted; main.c logs and clears it)
 static int hud_load(const char *path, hud_mkshader_fn mk) {
 	if (hud_npack >= HUD_MAXPACK) return -9;
 #ifdef LDRA_B   // perf (b45): ldbg.h's read-ahead (a reader thread reads the pack while this thread uploads); else stdio
@@ -217,7 +219,13 @@ static int hud_load(const char *path, hud_mkshader_fn mk) {
 		if (!px || fread(px, 1, sz, f) != sz) { free(px); fclose(f); return -4; }
 		hud_trim_atlas(t, px);   // render b43
 		glGenTextures(1, &htex[t]); glBindTexture(GL_TEXTURE_2D, htex[t]);
+#ifdef GL_OUT_OF_MEMORY   // (the host tools' small GL stand-ins have no error state)
+		while (glGetError() != GL_NO_ERROR) {}   // b124: an earlier error is not this page's
+#endif
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, htw[t], hth[t], 0, GL_RGBA, GL_UNSIGNED_BYTE, px); VGL_XFER_WAIT();
+#ifdef GL_OUT_OF_MEMORY
+		if (glGetError() == GL_OUT_OF_MEMORY || (t == hud_fail_page && (hud_fail_page = -1, 1))) { hud_oom++; glDeleteTextures(1, &htex[t]); htex[t] = 0; free(px); continue; }   // b124 (GitHub #4): a page with no graphics memory - main.c logs it; b132 (GitHub #10): let go, so its pictures are skipped instead of drawn from nothing
+#endif
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		if (t == 1) { glGenerateMipmap(GL_TEXTURE_2D); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); }
 		else glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -310,6 +318,7 @@ static void hud_img(int im, int nd, const float *A, const float *mul, const floa
 	if (!hud_ok || im < 0 || nd < 0) return;
 	const HImg *I = &himg[im]; const HNode *N = &hnode[nd];
 	if (hprog_lean && (ramp >= 0) != hud_kind) { hud_flush(); hud_kind = ramp >= 0; }   // render b40: a batch holds one program's quads
+	if (!htex[I->tex]) return;   // b132 (GitHub #10): a page that found no graphics memory draws nothing
 	if (htex[I->tex] != hcur) { hud_flush(); hcur = htex[I->tex]; }
 	if (hvn + 6 > HUD_MAXQ * 6) hud_flush();
 	mul = mul ? mul : N->mul; add = add ? add : N->add;

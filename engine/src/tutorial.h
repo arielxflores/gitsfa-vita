@@ -286,6 +286,7 @@ static int tut_rg_setup(void) {
 	memset(TU.ngrp, 0, sizeof(TU.ngrp));
 	if (TU.prog == TUT_COMBAT) {   // the original's target groups (TutorialStep.txt event 1)
 		for (int g = 0; g < RG.ngroup && g < TUT_MAXGRP; g++) { TU.ngrp[g] = RG.g[g].n; memcpy(TU.grp[g], RG.g[g].idx, sizeof(int) * RG.g[g].n); }
+		range_col_open(300, "combat training");   // b124: the platform's ring stops the player, not the shots
 	} else {
 		const TutProg *P = tut_p(); int g = -1, last = -1;
 		for (int i = 0; i < P->nact && i < 16; i++) { const TutActor *A = &P->act[i];

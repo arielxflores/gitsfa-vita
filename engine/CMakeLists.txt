@@ -24,6 +24,7 @@ endif()
 target_link_libraries(gitsfa vitaGL vitashark SceShaccCgExt mathneon taihen_stub SceShaccCg_stub stdc++ m
   SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceAudio_stub ScePower_stub SceAppMgr_stub SceCommonDialog_stub SceSysmodule_stub SceIofilemgr_stub SceLibKernel_stub SceAvPlayer_stub)   # + movies (tut_video.h)
 target_link_libraries(gitsfa SceTouch_stub)   # menus: front panel touch (menu_ui.h)
+target_link_libraries(gitsfa SceMotion_stub)   # b125: gyro aim (sceMotionGetState)
 target_link_libraries(gitsfa SceNet_stub SceNetCtl_stub ScePspnetAdhoc_stub SceAppUtil_stub)   # net: sockets, Wi-Fi state, ad-hoc PDP, the user name (net_tr.h, net_lobby.h)
 target_link_libraries(gitsfa "-Wl,--wrap=sceIoRead,--wrap=sceIoOpen,--wrap=fopen")   # perf (b45): ldprof.h counts the main thread's file reads per load phase; fopen: 64 KB stdio buffers for loading
 vita_create_self(eboot.bin gitsfa UNSAFE)

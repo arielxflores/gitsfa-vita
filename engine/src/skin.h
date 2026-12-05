@@ -36,6 +36,7 @@ struct SkinPlan {
 	unsigned short *slot;              // source vertex -> output slot
 	GLuint ibo, st;                    // the triangles in slot numbers; static uv + bone 0 / weight 255 (16 bytes per slot)
 	void *mem;                         // (one allocation for the arrays above)
+	unsigned short *pend_ri; unsigned char *pend_st;   // b133: built on another thread, their buffers not uploaded yet (skin_plan_gl)
 };
 #define SKIN_OUT_BYTES(p) ((p)->nblk * 64)   // the output buffer of one instance of one mesh
 
@@ -69,7 +70,8 @@ static int sk_sort_groups(SkSort **pS, int nv) {
 // v: nv x 32-byte source vertices (model.h layout), ix: the mesh's triangles. NULL when out of memory / too many slots.
 // Vertices are sorted by their set of bones (class: 1, 2, 3-4 bones, other), each run of one set padded to a multiple of 4
 // with copies of its last vertex (the padding slots are skinned but never indexed: 2-6% more slots).
-static struct SkinPlan *skin_plan_build(const unsigned char *v, int nv, const unsigned short *ix, int ni) {
+// b133: defer = built on another thread (no GL there): the two buffers' data are kept for skin_plan_gl on the main thread
+static struct SkinPlan *skin_plan_build_ex(const unsigned char *v, int nv, const unsigned short *ix, int ni, int defer) {
 	SkSort *S = malloc(sizeof(SkSort) * (nv + 1)); if (!S) return NULL;
 	for (int i = 0; i < nv; i++) {
 		const unsigned char *q = v + i * 32; int bo[4], wo[4], n = 0, sum = 0;
@@ -116,16 +118,25 @@ static struct SkinPlan *skin_plan_build(const unsigned char *v, int nv, const un
 	}
 	unsigned short *ri = malloc(sizeof(unsigned short) * (ni + 1));
 	for (int i = 0; ri && i < ni; i++) ri[i] = p->slot[ix[i] < nv ? ix[i] : 0];
+	if (defer) { p->pend_ri = ri; p->pend_st = st; free(S); return p; }
 	glGenBuffers(1, &p->ibo); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, p->ibo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, ni * 2, ri, GL_STATIC_DRAW);
 	glGenBuffers(1, &p->st); glBindBuffer(GL_ARRAY_BUFFER, p->st); glBufferData(GL_ARRAY_BUFFER, nblk * 64, st, GL_STATIC_DRAW);
 	glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 	free(ri); free(st); free(S);
 	return p;
 }
+static struct SkinPlan *skin_plan_build(const unsigned char *v, int nv, const unsigned short *ix, int ni) { return skin_plan_build_ex(v, nv, ix, ni, 0); }
+static void skin_plan_gl(struct SkinPlan *p) {   // b133: the buffers of a plan built with defer (main thread)
+	if (!p || !p->pend_st) return;
+	glGenBuffers(1, &p->ibo); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, p->ibo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, p->ni * 2, p->pend_ri, GL_STATIC_DRAW);
+	glGenBuffers(1, &p->st); glBindBuffer(GL_ARRAY_BUFFER, p->st); glBufferData(GL_ARRAY_BUFFER, p->nblk * 64, p->pend_st, GL_STATIC_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+	free(p->pend_ri); free(p->pend_st); p->pend_ri = NULL; p->pend_st = NULL;
+}
 static void skin_plan_free(struct SkinPlan *p) {
 	if (!p) return;
 	if (p->ibo) glDeleteBuffers(1, &p->ibo); if (p->st) glDeleteBuffers(1, &p->st);
-	free(p->mem); free(p);
+	free(p->pend_ri); free(p->pend_st); free(p->mem); free(p);
 }
 
 // ---- the kernels: blocks [b0, b1) of plan p with palette pal (rows R0 R1 R2 with the translation in lane 3, as

@@ -125,6 +125,9 @@ void glBindRenderbuffer(GLenum t, GLuint r);
 void glRenderbufferStorage(GLenum t, GLenum f, GLsizei w, GLsizei h);
 void glFramebufferRenderbuffer(GLenum t, GLenum a, GLenum rt, GLuint r);
 GLenum glCheckFramebufferStatus(GLenum t);
+#define GL_NO_ERROR 0
+#define GL_OUT_OF_MEMORY 0x0505
+GLenum glGetError(void);   // b124 (hud.h: a page with no memory is counted)
 void glBlendFuncSeparate(GLenum a, GLenum b, GLenum c, GLenum d);
 #define GL_CG_VERTEX_SHADER_EXT 0x8D61
 #define GL_CG_FRAGMENT_SHADER_EXT 0x8D62
@@ -210,6 +213,8 @@ void *vglMemalign(uint32_t alignment, uint32_t size);
 void vglFree(void *addr);
 size_t vglMallocUsableSize(void *ptr);
 void *vglGetTexDataPointer(GLenum target);
+void *vglForceAllocAligned(uint32_t alignment, uint32_t size, GLboolean for_gpu);
+void vglOverloadTexDataPointer(GLenum target, void *data);
 SceGxmTexture *vglGetGxmTexture(GLenum target);
 void vglGetShaderBinary(GLuint shader, GLsizei bufSize, GLsizei *length, void *binary);
 void vglPhycontMemLazyInit(void);

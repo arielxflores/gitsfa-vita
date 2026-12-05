@@ -142,7 +142,7 @@ CFG={
  # set, KH-417 on the M4A1's) and its own clip family where the game has one (F2000, FAMAS, X95R)
  'ak47':dict(rig=9,fam='AN94',dir='AR_AK47',body='AK47_Body.nif',
    parts=[('Magazine/AR_AK47/1st/AK47_MA.nif','wea_ma','AN94_Magazine'),('Barrel/AR_AK47/1st/AK47_BA.nif','wea_ba','Grip')],
-   sight=('iron','IS_AK47','IS_AK47_E1_U.nif','IS_AK47_E2_U.nif',None),
+   sight=('iron','IS_AK47','IS_AK47_E1_U.nif','IS_AK47_E2_U.nif','AK47_dot'),   # b132 (GitHub #8, "the AK47 iron sight seems a bit off"): aimed at the front dot (z 0.86), as the other dotted sights; the sight model's highest point (z 1.62) put the dots 0.6 deg above the line of fire
    clips=own(AR,'AN94',fire=(0,[('AN94','fire_base')]),fire_ads=(0,[('AN94','fire_zoom')]),reload=(0,[('AN94','reload_fast')]),
              reload_empty=(0,[('AN94','reload_base')]),draw=(0,[('AN94','swap_end')]))),
  'k2':dict(rig=9,fam='AN94',dir='AR_K2',body='K2_body.nif',
@@ -203,7 +203,12 @@ CFG={
  'mpx':dict(rig=22,fam='MPX',dir='SM_MPX',body='MPX_body.nif',alias={'MPX_Ring':'Grip'},
    parts=[('Magazine/SM_MPX/1st/MPX_MA.nif','wea_ma','M4A1_Magazine'),('Barrel/SM_MPX/1st/MPX_BA.nif','wea_ba','Grip')],
    sight=('iron','IS_M4','IS_M4_E1_U.nif','IS_M4_E2_U.nif','Dot'),
-   clips=own(AR,'MPX',reload=(0,[('MPX','reload_fast')]),reload_empty=(0,[('MPX','reload_base')]),draw=(0,[('MPX','swap_end')]))),
+   # b124 (GitHub #6, "Unable to reload ... the SEO MPX"): the MPX set's own two reloads are stored in another form (mode
+   # 257) that no bone map here decodes (the pelvis lands above the head): the gun had no reload clip at all. The KA-P5W's
+   # (family PDW) are on the same rig 22 and move the same magazine bone (M4A1_Magazine), so the MPX's magazine comes out
+   # with the hand: kin - its parts are this gun's, not held at the bind as another gun's clips are.
+   kin=('PDW',),
+   clips=own(AR,'MPX',reload=(0,[('MPX','reload_fast'),('PDW','reload_fast')]),reload_empty=(0,[('MPX','reload_base'),('PDW','reload_base')]),draw=(0,[('MPX','swap_end')]))),
  'p90':dict(rig=18,fam='P90',dir='SM_P90',body='P90_body.nif',parts=[],alias={'p90_Trigger':'Grip'},
    sight=('scope','QuickPoint_S1','bsa_combo_DOT'),   # (v2.0's ring sight is not in the install: the closest part it has, a ring reflex sight, on the SC_DUMMY rail)
    clips=own(AR,'P90',fire=(0,[('P90','fire_base')]),reload=(0,[('P90','reload_fast')]),reload_empty=(0,[('P90','reload_base')]),draw=(0,[('P90','swap_end')]))),
@@ -244,7 +249,7 @@ CFG={
              fire=(0,[('M870','fire_base')]),fire_ads=(0,[('M870','fire_zoom')]),reload=None,reload_empty=None,
              reload_start=(0,[('M870','ReloadStart')]),reload_loop=(0,[('M870','reload_base')]),reload_end=(0,[('M870','ReloadEnd')]),
              draw=(0,[('M870','swap_end')]),jump=(0,[('M4A1','jump_up_base_M4_39ec8d98',22)]))),   # (the M4A1 jump decodes badly with the SCAR / 870 rigs: decoded with the M4A1's, retargeted)
- 'm249':dict(rig=45,fam='M249',dir='MG_M249',body='M249_Body.nif',
+ 'm249':dict(rig=45,fam='M249',dir='MG_M249',body='M249_Body.nif',rename={'Dummy03a':'Dummy03'},   # (b130: the August 2017 build's model names that belt link Dummy03a)
    parts=[('Barrel/MG_M249/1st/M249_BA.nif','wea_ba','Grip'),('Bipod/MG_M249/1st/M249_BI.nif','wea_bi','Grip')],
    sight=('iron','IS_M249','IS_M249_E1_U.nif','IS_M249_E2_U.nif',None),
    merge={'Dummy02':'Dummy01','Dummy04':'Dummy03','Dummy06':'Dummy05','Dummy07':'Dummy05','Dummy09':'Dummy10','Dummy11':'Dummy10','Dummy12':'Dummy10','Dummy15':'Dummy14'},
@@ -615,6 +620,8 @@ def build(short):
         if mpar.get(m['block']) not in cfg.get('skip',()): TEXMAX[tp]=max(TEXMAX.get(tp,0),cfg.get('body_tex',1024) if len(m['P'])>1000 else 512)
     for m in gun:
         if mpar.get(m['block']) in cfg.get('skip',()) or cfg.get('hands_only'): continue   # e.g. L118A 'BODY_HIDE' (integrated bipod block, hidden in game); b99 hands_only: no gun
+        if cfg.get('rename'):   # b130: a bone the model names otherwise than the rig (the August 2017 build's M249 belt: Dummy03a = the rig's Dummy03)
+            m=dict(m,bone_names=[cfg['rename'].get(n_,n_) for n_ in m['bone_names']])
         if cfg.get('merge'):   # fold some belt links onto a neighbour (keeps the shader palette <= 48 entries)
             nb=list(m['bone_names']);s2b=list(m['sm']['s2b']);idx={n:i for i,n in enumerate(nb)}
             for a_,t_ in cfg['merge'].items():
@@ -658,7 +665,7 @@ def build(short):
                 mu_fire=(Wm@mw['Fire'])[:3,3] if 'Fire' in mw else (Wm@np.array([max(m['P'][:,0].max() for m in mms),0,0,1.0]))[:3]
                 info['muzzle_part']=mus[0]
     # ---- sight -> aim point (body NIF space)
-    sight=cfg['sight'];aim=None;info['sight']=sight[0] if sight else 'none';lensatt={}
+    sight=cfg['sight'];aim=None;info['sight']=sight[0] if sight else 'none';lensatt={};rear_pt=None
     addl=sight_blend
     if sight and sight[0]=='scope':
         sd=SS+sight[1]+'/1st/';ms=[m for m in static_meshes(sd+sight[1]+'.nif') if not (m['tex'] or '').lower().startswith('dot_blur')]
@@ -680,6 +687,9 @@ def build(short):
             if f is None:   # (b89: a one-piece sight on E1: sight[4] = its aim point in the E1 node's space)
                 aim=(gW('E1')@np.r_[np.array(sight[4],float),1.0])[:3];continue
             ms=static_meshes(sd+f);rigid(b,ms,gW(node),'Grip',iGi,lambda t:sight_tex(t,[sd]+TEXD),addl)
+            if k==0:   # b132 (GitHub #8, "the AK47 iron sight seems a bit off"): the rear notch = the highest vertex on the centre line of the rear part (its V or U notch bottom), for the sight-line check below
+                P=np.concatenate([m['P'] for m in ms if not addl(m['tex'])]);c=P[np.abs(P[:,1])<0.15]
+                if len(c): rear_pt=(gW(node)@np.r_[c[np.argmax(c[:,2])],1.0])[:3]
             if k==1:
                 if sight[4]: front=[m for m in ms if (m['tex'] or '').lower().startswith(sight[4].lower())][0]['P'].mean(0)
                 else:   # front post tip: highest vertex near the centre line
@@ -770,7 +780,7 @@ def build(short):
         else:
             loop,cands=ent;fr,p,fam=load(cands)
             if fr is None: print('  ! no valid clip for',name,cands);continue
-            foreign=(fam.lower()!=cfg['fam'].lower() and not (cfg['fam']=='P99' and fam=='p99')) or bool(cfg.get('parts_rigid'))
+            foreign=(fam.lower()!=cfg['fam'].lower() and not (cfg['fam']=='P99' and fam=='p99') and fam not in cfg.get('kin',())) or bool(cfg.get('parts_rigid'))   # (b124 kin: a family on the same rig whose parts move this gun's bones)
             fr,rg=fixup(fr,foreign)
         if name in cfg.get('seat',{}):   # b105: the weapon's bones held on a body bone as in the idle's first frame (the knife's retargeted second slash)
             iS=RN.index(cfg['seat'][name]);Rs0=qmat(W0[iS]);rel={i:(Rs0.T@(P0[i]-P0[iS]),Rs0.T@qmat(W0[i])) for i in [iWp,iG]+list(KIDS)};out_=[]
@@ -854,6 +864,10 @@ def build(short):
     if aim is not None and 'ads_idle' in baked:
         P,W=baked['ads_idle'][0];sg=RC@(P[iG]-CAM)+RC@qmat(W[iG])@att['sight']
         info['ads_aim_cam']=np.round(sg,3).tolist();info['ads_offset']=[round(-sg[0],2),round(-sg[1],2),-15.6]
+        if rear_pt is not None:   # b132: the line rear notch -> front post in the aimed idle, against the view axis (camera space: x right, y up, z back)
+            rr=RC@(P[iG]-CAM)+RC@qmat(W[iG])@(iGi@np.r_[rear_pt,1.0])[:3];dl=sg-rr
+            info['ads_sight_err_deg']=[round(float(np.degrees(np.arctan2(dl[0],-dl[2]))),3),round(float(np.degrees(np.arctan2(dl[1],-dl[2]))),3)]
+            info['ads_rear_cam']=np.round(rr,3).tolist()
     if 'hud1' in att and 'idle' in baked:
         P,W=baked['idle'][0];info['hud1_cam_idle']=np.round(RC@(P[iG]-CAM)+RC@qmat(W[iG])@att['hud1'],2).tolist()
     info['att']={k:np.round(v,3).tolist() for k,v in att.items()}

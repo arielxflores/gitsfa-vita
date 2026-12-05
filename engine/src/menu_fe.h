@@ -49,7 +49,8 @@ static unsigned menu_repeat(unsigned pressed, unsigned held, float dt) {
 // so it stays inside a card whose own corner is cut (fe_card_bg: 22 px); FE_CUT_IN gives tr for a picture inset (r, t) from the card
 #define FE_CUT_IN(r, t) (22 + 4 * 1.41421356f - (r) - (t))   // (4 px clear of the card's diagonal outline)
 static void fe_thumb_c(int i, float x0, float y0, float x1, float y1, float a, float tr) {
-	if (!MFE.thumbs) { char p[200]; snprintf(p, sizeof(p), "%smthumb.gtx", menu_dir); MFE.thumbs = menu_tex_load(p); }
+	static float thumbs_try = -9;   // b132 (GitHub #10): no graphics memory for the atlas - plain cards, tried again every 2 s, not every frame
+	if (!MFE.thumbs && (MFE.t - thumbs_try > 2 || MFE.t < thumbs_try)) { char p[200]; snprintf(p, sizeof(p), "%smthumb.gtx", menu_dir); MFE.thumbs = menu_tex_load(p); thumbs_try = MFE.t; }
 	if (!MFE.thumbs || i < 0 || i > 23 || !mu_tex(MFE.thumbs, 9)) { float c[4] = { 0.1f, 0.18f, 0.2f, a }; mu_cut(x0, y0, x1, y1, 0, tr, 0, 0, c); return; }
 	float u0 = ((i % 4) * 256 + 8) / 1024.f, v0 = ((i / 4) * 144 + 4) / 1024.f, u1 = u0 + 240 / 1024.f, v1 = v0 + 135 / 1024.f;
 	float ra = (x1 - x0) / (y1 - y0), r0 = 240.f / 135.f;
@@ -738,8 +739,10 @@ static void fe_operatives_draw(const MenuConfig *c) {
 	{ float x0 = 308, y0 = 118, x1 = 622, y1 = 420, k = 14; static const float cm[4] = { 0.85f, 0.95f, 0.97f, 0.8f };
 	  mu_line(x0, y0, x0 + k, y0, 2, cm); mu_line(x0 + k / 2, y0 - k / 2, x0 + k / 2, y0 + k / 2, 2, cm); mu_line(x1 - k, y0, x1, y0, 2, cm); mu_line(x1 - k / 2, y0 - k / 2, x1 - k / 2, y0 + k / 2, 2, cm);
 	  mu_line(x0, y1, x0 + k, y1, 2, cm); mu_line(x0 + k / 2, y1 - k / 2, x0 + k / 2, y1 + k / 2, 2, cm); mu_line(x1 - k, y1, x1, y1, 2, cm); mu_line(x1 - k / 2, y1 - k / 2, x1 - k / 2, y1 + k / 2, 2, cm);
-	  fe_skill_badge(ch, 332, 88, 22); mu_line(346, 104, 390, 128, 1.5f, cm);
-	  mu_textbox(360, 64, 630, 88, MU_FINE, 0, 0, MU_CYAN, C->skill); mu_textbox(360, 86, 630, 114, MU_TEXT, 0, 0, MU_WHITE, C->name); }
+	  // b132 (Discord: "The INFILTRATOR thingy should be above Motoko"): the class (its icon and name) over the operator's head, where
+	  // the skill's badge and name were (the skill keeps its block in the profile card, with DETAILS)
+	  { char b[16]; snprintf(b, sizeof(b), "op.cls.%d", cl); mu_imgfit(MI(b), 312, 68, 352, 108, NULL); } mu_line(346, 104, 390, 128, 1.5f, cm);
+	  mu_textbox(360, 64, 630, 88, MU_FINE, 0, 0, MU_CYAN, FE_OP_CLASS[cl]); mu_textbox(360, 86, 630, 114, MU_TEXT, 0, 0, MU_WHITE, C->name); }
 	{ static const float bb[4] = { 0.02f, 0.06f, 0.07f, 0.80f }; char b[48];   // the skin bar (b71 skins; b76 D-pad left / right, here at the bottom)
 	  mu_rect(302, 428, 628, 508, bb);
 	  if (ns > 1) { int il = MU_ID(MU_K_ROWL, 1), ir = MU_ID(MU_K_ROWR, 1);
@@ -989,27 +992,46 @@ static void fe_loadout_draw(const MenuConfig *c) {
 	fe_topbar(FE_LOADOUT); fe_hints(n > 0 && fe_wpn_locked(L[sel]) ? "d:MOVE|lr:SLOT|s:FILTER|t:INSPECT|o:BACK" : "d:MOVE|lr:SLOT|s:FILTER|t:INSPECT|x:EQUIP|o:BACK");
 }
 // ------------------------------------------------------------------ options window: CONTROLS / GRAPHICS / GAME / SOUND (the original's GameOptionWindow)
-enum { OR_SECTION, OR_SLIDER, OR_STEP, OR_INFO };
+enum { OR_SECTION, OR_SLIDER, OR_STEP, OR_INFO, OR_EDIT };   // b127: OR_EDIT - Cross / a tap opens the Vita's keyboard (the NAME row)
 typedef struct { int type; const char *label, *info; int key; } FeOpt;
-enum { OK_NONE, OK_LOOK, OK_AIM, OK_INV, OK_ASSIST, OK_TOUCH, OK_SKILL, OK_TEAM, OK_TIME, OK_VM, OK_VMUS, OK_VFX, OK_VVOICE, OK_INTRO, OK_MASK, OK_BSKIN };
+enum { OK_NONE, OK_LOOK, OK_AIM, OK_INV, OK_ASSIST, OK_TOUCH, OK_SKILL, OK_TEAM, OK_TIME, OK_VM, OK_VMUS, OK_VFX, OK_VVOICE, OK_INTRO, OK_MASK, OK_BSKIN, OK_GYRO, OK_GSENS, OK_NAME, OK_AA, OK_TKP, OK_FLICK, OK_PICK, OK_BTN0 };
+// b131: the anti-aliasing the game started with (main.c sets it: 0 MSAA 2X, 1 off; -1 not known) - the row says when a change
+// waits for the next start
+static int mfe_aa_run = -1;
+// b127 (player request: "change your name from the default"): the NAME row opens the system keyboard (main.c name_edit ->
+// net_lobby.h nui_name_enter). Only on the front end: the match's frames are not swapped for a system dialog (mfe_name_on 0
+// from the pause menu's OPTIONS: the row shows the name and nothing to tap)
+static void (*mfe_name_edit)(void); static int mfe_name_on;
+// b125 (players: "i would like to change the control bindings", a pad with dead sticks needs sprint off the D-pad; "gyro aim
+// ... if it can be enabled only when ADS"): GYRO AIM and its sensitivity; BUTTONS - every action steps through the buttons
+// ({left} / {right} or a tap on the arrows), the action that had that button takes the one this action leaves (no button is
+// ever on two actions, none is left without one). The match reads the actions (main.c ctl_remap); the menus keep the buttons
+// as they are, and the in-match prompts show the buttons chosen (vita_prompt.h vp_game).
 static const FeOpt FE_OPT_CONTROLS[] = {
 	{ OR_SECTION, "CONTROLLER", 0, 0 }, { OR_SLIDER, "LOOK SENSITIVITY", 0, OK_LOOK }, { OR_SLIDER, "SENSITIVITY (IRON SIGHTS)", 0, OK_AIM },
 	{ OR_STEP, "INVERT LOOK", 0, OK_INV }, { OR_STEP, "AIM ASSIST", 0, OK_ASSIST },
+	{ OR_SECTION, "GYRO", 0, 0 }, { OR_STEP, "GYRO AIM", 0, OK_GYRO }, { OR_SLIDER, "GYRO SENSITIVITY", 0, OK_GSENS }, { OR_STEP, "FLICK STICK", 0, OK_FLICK },   // (b132: GitHub #1)
 	{ OR_SECTION, "TOUCH SCREEN", 0, 0 }, { OR_STEP, "MENU TOUCH CONTROLS", 0, OK_TOUCH },
-	{ OR_SECTION, "BUTTONS", 0, 0 }, { OR_INFO, "MOVE / LOOK", "{ls} / {rs}", 0 }, { OR_INFO, "FIRE / AIM", "{r} / {l}", 0 },
-	{ OR_INFO, "JUMP / VAULT", "{x}", 0 }, { OR_INFO, "CROUCH / SLIDE", "{o}  (TOGGLE)", 0 }, { OR_INFO, "RELOAD / USE", "{s}  (HOLD TO USE)", 0 },
-	{ OR_INFO, "SWITCH WEAPON", "{t}", 0 }, { OR_INFO, "SPRINT", "{down}  (TAP: ON / OFF)", 0 }, { OR_INFO, "SKILL TIER 1 (SMALL RING)", "{right}  TAP", 0 }, { OR_INFO, "SKILL TIER 2 (BIG RING)", "{right}  HOLD WHEN ORANGE", 0 },
-	{ OR_INFO, "GRENADE / KNIFE", "{up} / {left}", 0 }, { OR_INFO, "TACHIKOMA CALL-IN", "{select} THEN {r}", 0 },
+	{ OR_SECTION, "BUTTONS", 0, 0 }, { OR_INFO, "MOVE / LOOK", "{ls} / {rs}", 0 },
+	{ OR_STEP, "JUMP / VAULT", 0, OK_BTN0 + 0 }, { OR_STEP, "CROUCH / SLIDE", 0, OK_BTN0 + 1 }, { OR_STEP, "RELOAD / USE (HOLD)", 0, OK_BTN0 + 2 }, { OR_STEP, "SWITCH WEAPON", 0, OK_BTN0 + 3 },
+	{ OR_STEP, "SPRINT (ON / OFF)", 0, OK_BTN0 + 4 }, { OR_STEP, "SKILL (TAP / HOLD)", 0, OK_BTN0 + 5 }, { OR_STEP, "GRENADE", 0, OK_BTN0 + 6 }, { OR_STEP, "KNIFE", 0, OK_BTN0 + 7 },
+	{ OR_STEP, "FIRE", 0, OK_BTN0 + 8 }, { OR_STEP, "AIM", 0, OK_BTN0 + 9 }, { OR_STEP, "SCOREBOARD / TACHIKOMA", 0, OK_BTN0 + 10 },   // (the order of menu.h CTL_*)
+	{ OR_INFO, "TACHIKOMA CALL-IN", "SCOREBOARD BUTTON, THEN FIRE", 0 },
+	{ OR_INFO, "DRIVE MY TACHIKOMA", "HOLD USE BESIDE IT", 0 }, { OR_INFO, "WHILE DRIVING", "FIRE: GATLING  AIM: GRENADE", 0 }, { OR_INFO, "GET OUT", "HOLD CROUCH", 0 },   // b131
 	{ OR_INFO, "PAUSE MENU", "{start}", 0 },
 };
+static const char *const GYRO_NAME[3] = { "OFF", "WHILE AIMING", "ALWAYS" };
+static void fe_ctl_default(MenuConfig *c) { memset(c->bmap, 0, sizeof(c->bmap)); c->gyro = 0; c->gyro_sens = 0.5f; }
 static const FeOpt FE_OPT_GRAPHICS[] = {
-	{ OR_SECTION, "SCREEN", 0, 0 }, { OR_INFO, "RESOLUTION", "960 * 544", 0 }, { OR_INFO, "ANTI-ALIASING", "MSAA 2X", 0 }, { OR_INFO, "FRAME RATE", "60 FPS", 0 },
+	{ OR_SECTION, "SCREEN", 0, 0 }, { OR_INFO, "RESOLUTION", "960 * 544", 0 }, { OR_STEP, "ANTI-ALIASING", 0, OK_AA }, { OR_INFO, "FRAME RATE", "60 FPS", 0 },   // b131: AA can be turned off
 	{ OR_SECTION, "QUALITY", 0, 0 }, { OR_INFO, "TEXTURES", "PS VITA (DXT)", 0 }, { OR_INFO, "LIGHTING", "LIGHTMAPS + DYNAMIC", 0 },
 };
 static const FeOpt FE_OPT_GAME[] = {
 	{ OR_SECTION, "MATCHES AGAINST BOTS", 0, 0 }, { OR_STEP, "BOT SKILL", 0, OK_SKILL }, { OR_STEP, "TEAM SIZE", 0, OK_TEAM }, { OR_STEP, "TIME LIMIT", 0, OK_TIME },
-	{ OR_SECTION, "PROFILE", 0, 0 }, { OR_INFO, "NAME", 0, 1 }, { OR_INFO, "LEVEL", 0, 2 },
+	{ OR_SECTION, "PROFILE", 0, 0 }, { OR_EDIT, "NAME", 0, OK_NAME }, { OR_INFO, "LEVEL", 0, 2 },   // b127: NAME can be changed
 	{ OR_SECTION, "MATCH", 0, 0 }, { OR_STEP, "ENEMY MASKS", 0, OK_MASK }, { OR_STEP, "BOT SKINS", 0, OK_BSKIN },   // b71: the other team in the PC's red-visored masks; the bots' outfits
+	{ OR_STEP, "MY TACHIKOMA", 0, OK_TKP },   // b131: AUTO (it fights on its own) or YOU DRIVE (you get in as it lands)
+	{ OR_STEP, "PICK UP GUNS", 0, OK_PICK },   // b132: ANY GUN (read ahead as you come near) or LOADED ONLY
 	{ OR_SECTION, "START-UP", 0, 0 }, { OR_STEP, "INTRO MOVIE", 0, OK_INTRO },   // b70: after the title, as the PC footage
 };
 static const FeOpt FE_OPT_SOUND[] = {
@@ -1022,7 +1044,7 @@ static const FeOpt *FE_OPT[4] = { FE_OPT_CONTROLS, FE_OPT_GRAPHICS, FE_OPT_GAME,
 static const int FE_NOPT[4] = { (int)(sizeof(FE_OPT_CONTROLS) / sizeof(FeOpt)), (int)(sizeof(FE_OPT_GRAPHICS) / sizeof(FeOpt)), (int)(sizeof(FE_OPT_GAME) / sizeof(FeOpt)), (int)(sizeof(FE_OPT_SOUND) / sizeof(FeOpt)) };
 static const char *FE_OPT_TAB[4] = { "CONTROLS", "GRAPHICS", "GAME", "SOUND" };
 static float *fe_opt_f(MenuConfig *c, int key) {
-	switch (key) { case OK_LOOK: return &c->look_sens; case OK_AIM: return &c->aim_sens; case OK_VM: return &c->vol_master; case OK_VMUS: return &c->vol_music; case OK_VFX: return &c->vol_sfx; case OK_VVOICE: return &c->vol_voice; }
+	switch (key) { case OK_LOOK: return &c->look_sens; case OK_AIM: return &c->aim_sens; case OK_VM: return &c->vol_master; case OK_VMUS: return &c->vol_music; case OK_VFX: return &c->vol_sfx; case OK_VVOICE: return &c->vol_voice; case OK_GSENS: return &c->gyro_sens; }
 	return NULL;
 }
 static void fe_opt_value(const MenuConfig *c, const FeOpt *o, char *v, int n) {
@@ -1036,7 +1058,14 @@ static void fe_opt_value(const MenuConfig *c, const FeOpt *o, char *v, int n) {
 	case OK_SKILL: snprintf(v, n, "%s", MENU_SKILL[c->bot_skill & 3]); break;
 	case OK_TEAM: snprintf(v, n, "%d VS %d", c->team_size, c->team_size); break;
 	case OK_TIME: snprintf(v, n, "%d MIN", c->time_limit); break;
+	case OK_GYRO: snprintf(v, n, "%s", GYRO_NAME[(c->gyro % 3 + 3) % 3]); break;   // b125
+	case OK_NAME: snprintf(v, n, "%s", c->name); break;   // b127
+	case OK_AA: snprintf(v, n, "%s%s", c->aa_off ? "OFF" : "MSAA 2X", mfe_aa_run >= 0 && (c->aa_off != 0) != mfe_aa_run ? " (NEXT START)" : ""); break;   // b131
+	case OK_TKP: snprintf(v, n, "%s", c->tk_pilot ? "YOU DRIVE" : "AUTO"); break;   // b131
+	case OK_FLICK: snprintf(v, n, "%s", c->flick ? "ON" : "OFF"); break;   // b132 (GitHub #1)
+	case OK_PICK: snprintf(v, n, "%s", c->pick_off ? "LOADED ONLY" : "ANY GUN"); break;   // b132
 	default:
+		if (o->key >= OK_BTN0 && o->key < OK_BTN0 + CTL_N) { snprintf(v, n, "%s", CTL_TOK[ctl_button(c, o->key - OK_BTN0)]); break; }   // b125: the button it is on
 		if (o->type == OR_INFO && !o->info) { if (o->key == 1) snprintf(v, n, "%s", c->name); else snprintf(v, n, "LV %d  (EXP %d / %d)", c->level, c->exp, c->exp_next); }
 		else snprintf(v, n, "%s", o->info ? o->info : "");
 	}
@@ -1052,7 +1081,18 @@ static int fe_opt_step(MenuConfig *c, int key, int d) {   // returns 1 when some
 	case OK_SKILL: c->bot_skill = mwrap(c->bot_skill + d, 4); return 1;
 	case OK_TEAM: c->team_size = 1 + mwrap(c->team_size - 1 + d, 4); return 1;   // b55: 1 VS 1 .. 4 VS 4
 	case OK_TIME: { int k = 1; for (int i = 0; i < 4; i++) if (MENU_TIME[i] == c->time_limit) k = i; c->time_limit = MENU_TIME[mwrap(k + d, 4)]; return 1; }
+	case OK_GYRO: c->gyro = mwrap(c->gyro + d, 3); return 1;   // b125
+	case OK_AA: c->aa_off ^= 1; return 1;   // b131
+	case OK_TKP: c->tk_pilot ^= 1; return 1;   // b131
+	case OK_FLICK: c->flick ^= 1; if (c->flick && !c->gyro) c->gyro = 2; return 1;   // b132 (GitHub #1): up / down aim is the gyro's with it
+	case OK_PICK: c->pick_off ^= 1; return 1;   // b132
 	}
+	if (key >= OK_BTN0 && key < OK_BTN0 + CTL_N) {   // b125: the next button for this action; the action on that button takes this one's
+		int a = key - OK_BTN0, from = ctl_button(c, a), to = mwrap(from + d, CTL_N), other = -1;
+		for (int k = 0; k < CTL_N; k++) if (k != a && ctl_button(c, k) == to) other = k;
+		c->bmap[a] = (unsigned char)(to + 1); if (other >= 0) c->bmap[other] = (unsigned char)(from + 1);
+		for (int k = 0; k < CTL_N; k++) if (ctl_button(c, k) == k) c->bmap[k] = 0;   // (on its own default: stored as the default)
+		return 1; }
 	float *v = fe_opt_f(c, key); if (v) { float nv = fminf(1, fmaxf(0, roundf(*v * 20 + d) / 20)); if (nv != *v) { *v = nv; return 1; } }
 	return 0;
 }
@@ -1067,17 +1107,31 @@ static int fe_opt_step(MenuConfig *c, int key, int d) {   // returns 1 when some
 #define FE_ORX1 (FE_OW_X1 - 34)
 #define FE_OST0 (FE_OXV + 24)                  // slider track
 #define FE_OST1 (FE_ORX1 - 100)
-static float fe_opt_h(int type) { return type == OR_SECTION ? 44 : type == OR_INFO ? 52 : 72; }
+static float fe_opt_h(int type) { return type == OR_SECTION ? 44 : type == OR_INFO ? 52 : 72; }   // (OR_EDIT: 72, a target)
 static float fe_opt_adv(int type) { return type == OR_SECTION ? 46 : type == OR_INFO ? 56 : 84; }
 static float fe_opt_y(int tab, int i) { float y = 0; for (int k = 0; k < i; k++) y += fe_opt_adv(FE_OPT[tab][k].type); return y; }
 // settings the window changes (the snapshot compares / restores only these)
 static void fe_opt_restore(MenuConfig *c, const MenuConfig *o) {
 	c->look_sens = o->look_sens; c->aim_sens = o->aim_sens; c->invert_y = o->invert_y; c->aim_assist = o->aim_assist; c->touch_off = o->touch_off;
+	memcpy(c->bmap, o->bmap, sizeof(c->bmap)); c->gyro = o->gyro; c->gyro_sens = o->gyro_sens;   // b125
 	c->bot_skill = o->bot_skill; c->team_size = o->team_size; c->time_limit = o->time_limit;
 	c->vol_master = o->vol_master; c->vol_music = o->vol_music; c->vol_sfx = o->vol_sfx; c->vol_voice = o->vol_voice;
 }
 static int fe_opt_dirty(const MenuConfig *c) {
 	if (!MFE.opt_snap) return 0; MenuConfig t = MFE.opt_saved; fe_opt_restore(&t, c); return memcmp(&t, &MFE.opt_saved, sizeof(t)) != 0;
+}
+// b127: a row whose value is typed (NAME): the value on the left of its box, "{x} EDIT" on the right; the whole row is the target.
+// live 0 (the pause menu's OPTIONS): drawn as an information row, nothing to tap
+static void fe_edit_row(float x0, float y0, float x1, float y1, float xv, int i, const char *label, const char *val, int sel, int live) {
+	int ib = MU_ID(MU_K_ROW, i), pr = live && mu_pressing(ib);
+	mu_rect(x0, y0, xv - 2, y1, sel ? MU_ROWSEL : MU_ROWL); mu_rect(xv, y0, x1, y1, pr ? MU_CYAND : MU_ROWV);
+	if (sel) { mu_rect(x0, y0, x0 + 5, y1, MU_CYAN); mu_frame(x0, y0, x1, y1, 1.5f, MU_CYAND); }
+	mu_textbox(x0 + 8, y0, xv - 4, y1, MU_TEXT, 0, 10, sel ? MU_WHITE : MU_DIM, label);
+	mu_textbox(xv + 8, y0, x1 - (live ? 150 : 8), y1, MU_BODY, 0, 4, MU_WHITE, val);
+	if (!live) return;
+	mu_rect(x1 - 142, y0 + 12, x1 - 140, y1 - 12, MU_CYAND);
+	mu_textbox(x1 - 136, y0, x1 - 8, y1, MU_TEXT, 2, 4, sel ? MU_WHITE : MU_DIM, "{x} EDIT");
+	mu_reg(ib, x0, y0, x1, y1);
 }
 static void fe_otab_rect(int t, float *x0, float *x1) { float w = (FE_OW_X1 - FE_OW_X0 - 16 - 3 * MU_GAP) / 4; *x0 = FE_OW_X0 + 8 + t * (w + MU_GAP); *x1 = *x0 + w; }
 static void fe_options_draw(const MenuConfig *cc, int front) {
@@ -1098,6 +1152,7 @@ static void fe_options_draw(const MenuConfig *cc, int front) {
 		int on = i == sel; char val[64]; fe_opt_value(c, o, val, sizeof(val));
 		int vis = y0 >= FE_OV_Y0 - 0.5f && y1 <= FE_OV_Y1 + 0.5f;   // fully inside the view: its targets are live
 		if (o->type == OR_STEP || o->type == OR_INFO) { int nr = mu_noreg; if (!vis && !mu_noreg) mu_noreg = 1; fe_stepper_row(x0, y0, x1, y1, FE_OXV, i, o->label, val, on, o->type == OR_INFO); mu_noreg = nr; }
+		else if (o->type == OR_EDIT) { int nr = mu_noreg; if (!vis && !mu_noreg) mu_noreg = 1; fe_edit_row(x0, y0, x1, y1, FE_OXV, i, o->label, val, on, mfe_name_on && mfe_name_edit); mu_noreg = nr; }   // b127
 		else {   // slider: track, thumb, value box; the row selects, the track (inside it) follows the finger
 			float *pv = fe_opt_f(c, o->key), fv = pv ? *pv : 0; int id = MU_ID(MU_K_SLIDER, i);
 			mu_rect(x0, y0, FE_OXV - 2, y1, on ? MU_ROWSEL : MU_ROWL); mu_rect(FE_OXV, y0, x1, y1, MU_ROWV);
@@ -1123,7 +1178,7 @@ static void fe_options_draw(const MenuConfig *cc, int front) {
 	  mu_button(FE_OW_X0 + 16, 432, FE_OW_X0 + 266, 504, "DEFAULT", MU_BODY, 0, mu_pressing(idd), MU_BTN, 0); mu_reg(idd, FE_OW_X0 + 16, 432, FE_OW_X0 + 266, 504);
 	  mu_button(FE_OW_X1 - 520, 432, FE_OW_X1 - 278, 504, "APPLY", MU_BODY, 0, dirty && mu_pressing(ida), MU_BTN, !dirty); if (dirty) mu_reg(ida, FE_OW_X1 - 520, 432, FE_OW_X1 - 278, 504);
 	  mu_button(FE_OW_X1 - 266, 432, FE_OW_X1 - 16, 504, "CLOSE", MU_BODY, 1, mu_pressing(idc), MU_BTN, 0); mu_reg(idc, FE_OW_X1 - 266, 432, FE_OW_X1 - 16, 504); }
-	mu_a = 1; fe_hints("lr:TAB|d:CHANGE|s:DEFAULT|o:CLOSE");
+	mu_a = 1; fe_hints(sel >= 0 && sel < n && O[sel].type == OR_EDIT && mfe_name_on && mfe_name_edit ? "lr:TAB|x:EDIT NAME|s:DEFAULT|o:CLOSE" : "lr:TAB|d:CHANGE|s:DEFAULT|o:CLOSE");   // b127
 	if (MFE.opt_alert) { const char *keep[2]; memcpy(keep, mu_confirm_lbl, sizeof(keep)); mu_confirm_lbl[0] = "CONFIRM"; mu_confirm_lbl[1] = "CANCEL";
 		mu_confirm_draw("ALERT", "Do you want to save the changed settings?", "CANCEL puts the previous settings back.", MFE.opt_csel, MU_K_CONFIRM, 1); memcpy(mu_confirm_lbl, keep, sizeof(keep)); }
 	mu_a = 1;
@@ -1147,8 +1202,9 @@ static int fe_options_update(MenuConfig *c, unsigned p, float dt) {
 	if (p & (MB_UP | MB_DOWN)) { int d = p & MB_UP ? -1 : 1, k = *sel; do k = mwrap(k + d, n); while (O[k].type == OR_SECTION); *sel = k;
 		mu_scroll_show(S, fe_opt_y(MFE.ocat, k) - (k > 0 && O[k - 1].type == OR_SECTION ? 48 : 4), fe_opt_y(MFE.ocat, k) + fe_opt_h(O[k].type) + 6, FE_OV_Y1 - FE_OV_Y0); }
 	if (p & (MB_LEFT | MB_RIGHT | MB_OK)) { const FeOpt *o = &O[*sel]; int d = p & MB_LEFT ? -1 : 1;
-		if (o->type == OR_STEP) ch |= fe_opt_step(c, o->key, d); else if (o->type == OR_SLIDER && !(p & MB_OK)) ch |= fe_opt_step(c, o->key, d); }
-	if (p & MB_SQR) { MenuConfig d; menu_config_default(&d);
+		if (o->type == OR_STEP) ch |= fe_opt_step(c, o->key, d); else if (o->type == OR_SLIDER && !(p & MB_OK)) ch |= fe_opt_step(c, o->key, d);
+		else if (o->type == OR_EDIT && (p & MB_OK) && mfe_name_on && mfe_name_edit) { MENU_SFX("ui/click_basic"); mfe_name_edit(); } }   // b127: the keyboard
+	if (p & MB_SQR) { MenuConfig d; menu_config_default(&d); fe_ctl_default(c);   // (b125: the buttons and the gyro too)
 		c->look_sens = d.look_sens; c->aim_sens = d.aim_sens; c->invert_y = d.invert_y; c->aim_assist = d.aim_assist; c->touch_off = 0; MUT.off = 0;
 		c->vol_master = d.vol_master; c->vol_music = d.vol_music; c->vol_sfx = d.vol_sfx; c->vol_voice = d.vol_voice; ch = 1; }
 	// touch: rows select, arrows step (and repeat while held), sliders follow the finger, the list scrolls
@@ -1164,8 +1220,9 @@ static int fe_options_update(MenuConfig *c, unsigned p, float dt) {
 		if (mu_tapped(MU_ID(MU_K_ROWL, j)) || mu_repeat(MU_ID(MU_K_ROWL, j), dt)) { ch |= fe_opt_step(c, O[j].key, -1); MENU_SFX("ui/mouse_over_basic"); }
 		if (mu_tapped(MU_ID(MU_K_ROWR, j)) || mu_repeat(MU_ID(MU_K_ROWR, j), dt)) { ch |= fe_opt_step(c, O[j].key, 1); MENU_SFX("ui/mouse_over_basic"); }
 		if (mu_tapped(MU_ID(MU_K_ROW, j)) && O[j].type == OR_STEP && (O[j].key == OK_INV || O[j].key == OK_ASSIST || O[j].key == OK_TOUCH)) { ch |= fe_opt_step(c, O[j].key, 1); MENU_SFX("ui/click_basic"); }
+		if (mu_tapped(MU_ID(MU_K_ROW, j)) && O[j].type == OR_EDIT && mfe_name_on && mfe_name_edit) { MENU_SFX("ui/click_basic"); mfe_name_edit(); }   // b127
 	}
-	if (mu_tapped(MU_ID(MU_K_BTN, 0))) { MENU_SFX("ui/click_basic"); MenuConfig d; menu_config_default(&d);
+	if (mu_tapped(MU_ID(MU_K_BTN, 0))) { MENU_SFX("ui/click_basic"); MenuConfig d; menu_config_default(&d); fe_ctl_default(c);
 		c->look_sens = d.look_sens; c->aim_sens = d.aim_sens; c->invert_y = d.invert_y; c->aim_assist = d.aim_assist; c->touch_off = 0; MUT.off = 0;
 		c->vol_master = d.vol_master; c->vol_music = d.vol_music; c->vol_sfx = d.vol_sfx; c->vol_voice = d.vol_voice; ch = 1; }
 	if (mu_tapped(MU_ID(MU_K_BTN, 3)) && fe_opt_dirty(c)) { MFE.opt_saved = *c; MENU_SFX("ui/click_basic"); ch = 1; }   // APPLY: keep the changes

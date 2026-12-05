@@ -9,6 +9,9 @@ What you need
 - Your install of the PC game. The builder reads its "Game Files" folder: the one that holds a
   folder named Data with map.dat, model.dat, weapon.dat, effect.dat, ui.dat, world.dat,
   worldEnv.dat, an anim folder and an audio folder. Your install is only read, never changed.
+  Both versions of the game work: the July 2017 build and the August 2017 build (the one Steam
+  downloads today, with a few changed models, menus and animations). There's no need to download
+  an older build through the Steam console any more.
 - About 8 GB of free disk space while it runs: the work folder grows to about 7 GB (files
   unpacked from the game's archives, plus working copies); the result itself is about 850 MB.
 - About an hour (30 to 90 minutes), depending on the PC. Windows 10 or 11, 64-bit.

@@ -7,7 +7,7 @@
 #include "net_tr.h"
 #define NET_PROTO 1
 #ifndef NET_VERSION
-#define NET_VERSION "b123"            // bump with the build: different versions refuse each other (ux0:data/gitsfa/netversion.txt overrides it, tests)
+#define NET_VERSION "b139"            // bump with the build: different versions refuse each other (ux0:data/gitsfa/netversion.txt overrides it, tests)
 #endif
 #define NET_PMAX 1200                // largest datagram we send (PDP MFS 1444, Wi-Fi 1500)
 #define NET_RING 128
@@ -47,7 +47,7 @@ typedef struct { unsigned char mode, map, team_size, bots, skill, score_limit, t
 typedef struct { NetAddr addr; unsigned room, build; char host[20], ver[12]; NetSet set; int state, humans, maxh; double seen; } NetRoom;
 typedef struct { int used, ready, connected, host, peer, chr, prim, sec; unsigned id; char name[20]; } NetSlot;   // id: the player's join nonce (& 0xFFFF; the host 0)   // a human in a room slot (slot k: team k & 1)
 typedef struct {
-	int used; NetAddr addr; unsigned nonce; int slot, loaded; double last_rx; char name[20]; int chr, prim, sec, ready, want_team;
+	int used; NetAddr addr; unsigned nonce; int slot, loaded; double last_rx, t_join; char name[20]; int chr, prim, sec, ready, want_team;   // (b132: t_join, GitHub #12)
 	unsigned rx_b, tx_b, rx_p, tx_p, s_rx_b, s_tx_b, s_rx_p, s_tx_p;   // this second / the last whole second
 	float rtt;
 } NetPeer;
@@ -141,7 +141,7 @@ static void net_name_init(const MenuConfig *c) {
 #ifdef HG_HOST
 	{ const char *e = getenv("HG_NET_NAME"); if (e && *e) snprintf(NL.name, sizeof(NL.name), "%.16s", e); }
 #else
-	if (!strcmp(NL.name, "OPERATOR")) vita_user_name(NL.name, sizeof(NL.name));   // the default profile name: the Vita's own user name is more useful in a room
+	if (!strcmp(NL.name, "OPERATOR") && !c->name_set) vita_user_name(NL.name, sizeof(NL.name));   // (b127: not a typed "OPERATOR")   // the default profile name: the Vita's own user name is more useful in a room
 #endif
 	for (char *p = NL.name; *p; p++) { if (*p >= 'a' && *p <= 'z') *p -= 32; if ((unsigned char)*p > 126 || (unsigned char)*p < 32) *p = '?'; }   // (the HUD fonts: upper case ASCII)
 }
@@ -203,7 +203,7 @@ static void net_rx_host(const NetAddr *from, int type, NetR *r) {
 		int fp = -1; for (int i = 0; i < NET_MAXPEER; i++) if (!NL.peer[i].used) { fp = i; break; }
 		int k = fp >= 0 ? net_take_slot(-1) : -1;
 		if (k < 0) { net_welcome(from, nonce, NL.state == NR_MATCH ? NW_PROGRESS : NW_FULL, 0); if (net_refuse_log()) logp("net: refused %s: %s\n", nm, NL.state == NR_MATCH ? "match without a free body" : "room full"); return; }
-		NetPeer *P = &NL.peer[fp]; memset(P, 0, sizeof(*P)); P->used = 1; P->addr = *from; P->nonce = nonce; P->slot = k; P->last_rx = net_now(); P->chr = chr % 12; P->prim = prim; P->sec = sec; snprintf(P->name, sizeof(P->name), "%s", nm);
+		NetPeer *P = &NL.peer[fp]; memset(P, 0, sizeof(*P)); P->used = 1; P->addr = *from; P->nonce = nonce; P->slot = k; P->last_rx = P->t_join = net_now(); P->chr = chr % 12; P->prim = prim; P->sec = sec; snprintf(P->name, sizeof(P->name), "%s", nm);
 		NetSlot *S = &NL.slot[k]; memset(S, 0, sizeof(*S)); S->used = 1; S->connected = 1; S->peer = fp; S->chr = P->chr; S->prim = prim; S->sec = sec; S->id = nonce & 0xFFFF; net_slot_name(k, nm);
 		{ char s[40]; NL.tr->str(from, s, sizeof(s)); logp("net: %s joined from %s: slot %d (GHOST %c)%s\n", S->name, s, k, 'A' + (k & 1), NL.state == NR_MATCH ? ", into the running match" : ""); }
 		NL.lseq++; net_welcome(from, nonce, NW_OK, k); net_send_lobby(from);
@@ -250,6 +250,7 @@ static void net_rx_client(const NetAddr *from, int type, unsigned room, NetR *r)
 		NL.set = s; NL.nslot = ns; memcpy(NL.slot, sl, sizeof(sl)); NL.seed = seed; NL.gen = gen;
 		if (st == NR_STARTING) NL.countdown = cd / 10.f; else NL.countdown = -1;
 		if (st == NR_LOBBY && NL.last_state != NR_LOBBY && NL.last_state != NR_STARTING) NL.my_ready = 0;   // back in the room after a match: ready again
+		if (st == NR_MATCH && NL.state != NR_MATCH) NL.start_t = net_now();   // b132 (GitHub #12): when this guest's match load begins (net_load_grace)
 		NL.state = NL.last_state = st;
 		for (int k = 0; k < ns; k++) if (sl[k].used && sl[k].id == (NL.nonce & 0xFFFF)) NL.my_slot = k;   // where am I (a team change moves us)
 		break; }
@@ -285,28 +286,43 @@ static int net_code_set(const char *txt, int save) {
 	if (save) { FILE *f = fopen("ux0:data/gitsfa/net_code.txt", "wb"); if (f) { fputs(NL.code_in, f); fclose(f); } }
 	return 1;
 }
+// b127: OPTIONS > GAME > PROFILE > NAME - the player's name, typed (main.c name_done files it; what was typed, as it is)
+static void (*net_name_done)(const char *t);
 #ifndef HG_HOST
 #include <psp2/ime_dialog.h>
-static int net_ime_on; static SceWChar16 net_ime_buf[24], net_ime_title[16], net_ime_init[24];
-static void nui_code_enter(void) {
-	if (net_ime_on || net_dialog) return;
-	{ const char *t = "ROOM CODE"; int i = 0; for (; t[i] && i < 15; i++) net_ime_title[i] = (SceWChar16)t[i]; net_ime_title[i] = 0; }
-	for (int i = 0; i < 16; i++) net_ime_init[i] = (SceWChar16)(unsigned char)NL.code_in[i]; net_ime_init[15] = 0; memset(net_ime_buf, 0, sizeof(net_ime_buf));
+static int net_ime_on, net_ime_what; static SceWChar16 net_ime_buf[24], net_ime_title[64], net_ime_init[24];   // what: 0 the room code, 1 the name (b127)
+static int net_ime_open(const char *title, const char *init, int maxlen) {
+	if (net_ime_on || net_dialog) return 0;
+	{ int i = 0; for (; title[i] && i < 63; i++) net_ime_title[i] = (SceWChar16)title[i]; net_ime_title[i] = 0; }
+	{ int i = 0; for (; init[i] && i < maxlen; i++) net_ime_init[i] = (SceWChar16)(unsigned char)init[i]; net_ime_init[i] = 0; } memset(net_ime_buf, 0, sizeof(net_ime_buf));
 	{ SceCommonDialogConfigParam cp; sceCommonDialogConfigParamInit(&cp); sceCommonDialogSetConfigParam(&cp); }
 	SceImeDialogParam p; sceImeDialogParamInit(&p); p.supportedLanguages = SCE_IME_LANGUAGE_ENGLISH; p.languagesForced = SCE_TRUE; p.type = SCE_IME_TYPE_DEFAULT;
-	p.title = net_ime_title; p.maxTextLength = 21; p.initialText = net_ime_init; p.inputTextBuffer = net_ime_buf;
+	p.title = net_ime_title; p.maxTextLength = maxlen; p.initialText = net_ime_init; p.inputTextBuffer = net_ime_buf;
 	int r = sceImeDialogInit(&p);
-	if (r < 0) { logp("net: the system keyboard did not open (0x%08X)\n", r); net_alert("KEYBOARD UNAVAILABLE", "Put the room code in ux0:data/gitsfa/net_code.txt and open this screen again."); return; }
-	net_ime_on = 1; net_dialog = 1;
+	if (r < 0) { logp("the system keyboard did not open (0x%08X)\n", r); return -1; }
+	net_ime_on = 1; net_dialog = 1; return 1;
+}
+static void nui_code_enter(void) {
+	char cur[16]; snprintf(cur, sizeof(cur), "%s", NL.code_in);
+	int r = net_ime_open("ROOM CODE", cur, 21);
+	if (r < 0) net_alert("KEYBOARD UNAVAILABLE", "Put the room code in ux0:data/gitsfa/net_code.txt and open this screen again.");
+	else if (r > 0) net_ime_what = 0;
+}
+static void nui_name_enter(const char *cur) {   // b127: up to 16 characters (the rooms' and the scoreboard's names)
+	int r = net_ime_open("PLAYER NAME (LEAVE IT EMPTY FOR YOUR PS VITA USER NAME)", cur, 16);
+	if (r > 0) { net_ime_what = 1; logp("profile name: keyboard open\n"); }
 }
 static void net_ime_poll(void) {
 	if (!net_ime_on || sceImeDialogGetStatus() != SCE_COMMON_DIALOG_STATUS_FINISHED) return;
 	SceImeDialogResult res; memset(&res, 0, sizeof(res)); sceImeDialogGetResult(&res);
-	if (res.button == SCE_IME_DIALOG_BUTTON_ENTER) { char t[24]; int i = 0; for (; i < 22 && net_ime_buf[i]; i++) t[i] = net_ime_buf[i] < 128 ? (char)net_ime_buf[i] : '?'; t[i] = 0; if (t[0]) net_code_set(t, 1); }
-	sceImeDialogTerm(); net_ime_on = 0; net_dialog = 0;
+	if (res.button == SCE_IME_DIALOG_BUTTON_ENTER) { char t[24]; int i = 0; for (; i < 22 && net_ime_buf[i]; i++) t[i] = net_ime_buf[i] < 128 ? (char)net_ime_buf[i] : '?'; t[i] = 0;
+		if (net_ime_what == 1) { if (net_name_done) net_name_done(t); } else if (t[0]) net_code_set(t, 1); }
+	else if (net_ime_what == 1) logp("profile name: keyboard closed, name kept\n");
+	sceImeDialogTerm(); net_ime_on = 0; net_dialog = 0; net_ime_what = 0;
 }
 #else
 static void nui_code_enter(void) { const char *e = getenv("HG_NET_CODE"); if (e) net_code_set(e, 1); }   // (the host build has no keyboard dialog: tests)
+static void nui_name_enter(const char *cur) { const char *e = getenv("HG_NAME"); (void)cur; logp("profile name: keyboard open (host: HG_NAME)\n"); if (e && net_name_done) net_name_done(e); }
 static void net_ime_poll(void) {}
 #endif
 static void nui_open(int transport) {
@@ -405,6 +421,19 @@ static void net_send_lstate(void) {
 	nw8(&w, ready); nw8(&w, team); nw8(&w, net_cfg ? net_cfg->chr : 0); nw8(&w, net_cfg ? net_cfg->primary : 0); nw8(&w, net_cfg ? net_cfg->secondary : 8); nw8(&w, NL.state == NR_MATCH ? 1 : 0); net_send(&NL.host, b, w.n);
 }
 static float net_last_dt;
+// b132 (GitHub #12: "Try use LAN with PSV2000, guest disconnected when match begin countdown to zero"): a map loads on the main
+// thread - 8 to 12 s on the Vita - and neither side sent or read a packet meanwhile: past the host's 5 s and the guest's 4 s, so
+// the host dropped the guest (or the guest gave the host up) exactly as the countdown ended. Now the loading screen sends a
+// keep-alive every 0.5 s (net_loading_ping: main.c loading_progress), and for 40 s after a match begins (or after a player
+// joined) silence is allowed for 40 s
+#define NET_LOAD_GRACE 40.0
+static int net_load_grace(double now, double t_join) { return (NL.state == NR_MATCH && now - NL.start_t < NET_LOAD_GRACE) || (t_join > 0 && now - t_join < NET_LOAD_GRACE); }
+static double net_ping_t;
+static void net_loading_ping(void) {
+	if ((NL.role != NL_HOST && NL.role != NL_CLIENT) || (NL.state != NR_MATCH && NL.state != NR_STARTING)) return;
+	double now = net_now(); if (now - net_ping_t < 0.5) return; net_ping_t = now;
+	if (NL.role == NL_HOST) net_send_lobby_all(); else net_send_lstate();
+}
 static void net_frame(float dt) {
 	net_last_dt = dt; net_ime_poll();
 	if (NL.up == 1) { int r = NL.tr->poll_up(NL.why, sizeof(NL.why));
@@ -424,14 +453,14 @@ static void net_frame(float dt) {
 		break;
 	case NL_HOST: {
 		NetSlot *me = &NL.slot[NL.my_slot]; if (net_cfg && NL.state == NR_LOBBY && (me->chr != net_cfg->chr || me->prim != net_cfg->primary || me->sec != net_cfg->secondary)) { me->chr = net_cfg->chr; me->prim = net_cfg->primary; me->sec = net_cfg->secondary; NL.lseq++; }
-		for (int i = 0; i < NET_MAXPEER; i++) if (NL.peer[i].used && now - NL.peer[i].last_rx > 5) net_drop_peer(i, "timed out");
+		for (int i = 0; i < NET_MAXPEER; i++) if (NL.peer[i].used && now - NL.peer[i].last_rx > (net_load_grace(now, NL.peer[i].t_join) ? NET_LOAD_GRACE : 5)) net_drop_peer(i, "timed out");   // (b132: GitHub #12)
 		if (NL.state == NR_STARTING) { NL.countdown -= dt; if (NL.countdown <= -0.6f) {   /* b59: 0 shows for 0.6 s (user: count to zero and stay) */ NL.state = NR_MATCH; NL.gen = (NL.gen + 1) & 255; NL.countdown = -1; NL.lseq++; net_match_go = 1; NL.start_t = now; logp("net: match %d begins\n", NL.gen); } }
 		double every = NL.state == NR_STARTING ? 0.1 : NL.state == NR_MATCH ? 1.0 : 0.25;
 		if (now - NL.send_t > every) { NL.send_t = now; net_send_lobby_all(); }
 		if (NL.kind == 2 && now - NL.nat_t > 1500 && NAT.state == NAT_DONE && NL.state == NR_LOBBY) { NL.nat_t = now; nat_start(udp_port, udp_ip, 0); }   // (b108: leases renewed between matches)
 		break; }
 	case NL_CLIENT:
-		if (now - NL.host_rx > 4) { net_alert(NL.state == NR_MATCH ? "HOST LEFT" : "CONNECTION LOST", "The connection to the host was lost."); net_send_bye(&NL.host, 1); NL.role = NL_BROWSE; NL.lost = 1; NL.nslot = 0; break; }
+		if (now - NL.host_rx > (net_load_grace(now, 0) ? NET_LOAD_GRACE : 4)) { net_alert(NL.state == NR_MATCH ? "HOST LEFT" : "CONNECTION LOST", "The connection to the host was lost."); net_send_bye(&NL.host, 1); NL.role = NL_BROWSE; NL.lost = 1; NL.nslot = 0; break; }   // (b132: GitHub #12)
 		if (NL.state == NR_STARTING && NL.countdown > 0) NL.countdown -= dt;
 		if (NL.state == NR_MATCH && NL.gen != NL.started_gen && NL.nslot) { NL.started_gen = NL.gen; net_match_go = 1; logp("net: the host's match %d begins\n", NL.gen); }
 		if (now - NL.send_t > (NL.state == NR_MATCH ? 1.0 : 0.25)) { NL.send_t = now; net_send_lstate(); }

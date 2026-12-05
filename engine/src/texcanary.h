@@ -62,6 +62,7 @@ static void logp(const char *fmt, ...);   // main.c
 static int tc_verify_on = -1;
 static int tc_verify(void) {
 	if (tc_verify_on < 0) { FILE *f = fopen("ux0:data/gitsfa/canary", "rb"); if (!f) f = fopen("ux0:data/gitsfa/autoplay", "rb");
+		{ FILE *g = fopen("ux0:data/gitsfa/nocanary", "rb"); if (g) { fclose(g); if (f) fclose(f); f = NULL; logp("texcanary: nocanary switch (b135: timings as in normal play)\n"); } }
 		tc_verify_on = f != NULL; if (f) fclose(f); logp("texcanary: verification %s\n", tc_verify_on ? "on (test run / canary switch)" : "off (no autoplay or canary switch)"); }
 	return tc_verify_on;
 }
@@ -442,7 +443,13 @@ static void tc_dxt_swizzle(unsigned char *dst, const unsigned char *src, unsigne
 		memcpy(dst + (size_t)i * bs, src + ((size_t)y * bw + x) * bs, bs);
 	}
 }
+// b136: set by model.h's md_defer_step (gun pick-ups, uploaded during play) outside test runs: the read-back below reads the level
+// back from uncached GPU memory - b135-1 on the Vita, 45-62 ms for a texture's mip levels (the re-check of level 0 after the
+// chain grew) in one frame. It has found nothing since b41's staging alignment (tc_stage_align, which stays): "0 differed"
+// in all 80 map summaries of b120-b135. Map loads and test runs keep it.
+static int tc_dxt_skip;
 static void tc_dxt_check(int level, int kind, unsigned w, unsigned h, unsigned sz, const void *src, unsigned mis) {
+	if (tc_dxt_skip) return;
 	if (!src || !kind || kind == 4 || !tc_pot(w) || !tc_pot(h) || w > 2048 || h > 2048) return;
 	int id = tc_bound_tex(); if (id <= 0 || id >= TC_MAXT) return;
 	unsigned bw0 = level == 0 ? w : tc_t[id].w, bh0 = level == 0 ? h : tc_t[id].h, bs = kind == 1 ? 8 : 16, off = 0;

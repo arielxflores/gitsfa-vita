@@ -54,8 +54,8 @@ static int elim_map_from_teams(ElimMap *M) {
 	int fa = 0, fb = 1; float fd = -1;
 	if (!teams_ok) for (int i = 0; i < nspawn; i++) for (int j = i + 1; j < nspawn; j++) { float dx = spawns[i].x - spawns[j].x, dy = spawns[i].y - spawns[j].y, d = dx * dx + dy * dy; if (d > fd) { fd = d; fa = i; fb = j; } }
 	for (int k = 0; k < 2; k++) M->sp[k] = malloc(sizeof(ElimSpawn) * (nspawn + 1));
-	for (int i = 0; i < nspawn; i++) { int g = spawns[i].gi, t;
-		if (teams_ok && g >= 0 && g < 64) t = team_of_group[g];
+	for (int i = 0; i < nspawn; i++) { int t;
+		if (teams_ok) t = spawn_team(i);   // (b128: per point, -1 shared: in neither side)
 		else { float ax = spawns[i].x - spawns[fa].x, ay = spawns[i].y - spawns[fa].y, bx = spawns[i].x - spawns[fb].x, by = spawns[i].y - spawns[fb].y; t = ax * ax + ay * ay > bx * bx + by * by; }
 		if (t < 0 || t > 1 || M->nsp[t] >= 64) continue; ElimSpawn *e = &M->sp[t][M->nsp[t]++]; e->x = spawns[i].x; e->y = spawns[i].y; e->z = spawns[i].z; e->yaw = spawns[i].yaw; }
 	M->zone = calloc(1, sizeof(ElimZone)); M->bar = malloc(48); M->ok = 1;

@@ -1,0 +1,13 @@
+# issue  what the script does after posting the comment
+1  close
+2  comment
+3  comment
+4  close
+5  close
+6  close
+7  close
+8  close
+9  close
+10 close
+11 comment
+12 comment

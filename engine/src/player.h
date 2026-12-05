@@ -64,25 +64,66 @@ static void col_free(void) {
 	ctris = NULL; spawns = NULL; cstart = clist = pstart = plist = NULL; ray_stamp = NULL; nctri = nspawn = 0;
 }
 #include "glz.h"   // perf b56: packed collision
+static unsigned col_oom;   // b124: the size of the block load_col could not get (0: none) - main.c logs it
+static unsigned col_nclip;   // b126: player walls that let bullets through (<map>.gclip) - main.c logs it
+static unsigned col_ncap;    // b132: player walls that stop bullets only up to a height (<map>.gclip version 2) - main.c logs it
+static int col_cap0;         // b132: the first of the cut copies in ctris (they run to nctri)
+#ifdef CAPTEST
+static int col_cap_src[256];   // (tools/captest.c: each copy's wall)
+#endif
+static int tri_below(V3 a, V3 b, V3 c, float zc, V3 out[4]) {   // b132: the part of a triangle at or below z = zc (0, 3 or 4 corners, winding kept)
+	V3 in[3] = { a, b, c }; int n = 0;
+	for (int k = 0; k < 3; k++) { V3 p = in[k], q = in[(k + 1) % 3]; int pi = p.z <= zc, qi = q.z <= zc;
+		if (pi) out[n++] = p;
+		if (pi != qi) { float t = (zc - p.z) / (q.z - p.z); out[n++] = vadd(p, vmul(vsub(q, p), t)); } }
+	return n;
+}
 static int load_col(const char *path) {
 	col_free();
 	FILE *f = glz_fopen(path); if (!f) return -1;   // (perf b56: a packed .gcol unpacks as it is read; the loader thread)
 	setvbuf(f, NULL, _IOFBF, 64 * 1024);
 	char mg[4]; unsigned ver = 0, nv = 0, nt = 0;
 	if (fread(mg, 4, 1, f) != 1 || memcmp(mg, "GCOL", 4) || fread(&ver, 4, 1, f) != 1 || fread(&nv, 4, 1, f) != 1 || fread(&nt, 4, 1, f) != 1) { fclose(f); return -2; }
-	float *vp = malloc(nv * 12 + 12); unsigned *ix = malloc(nt * 12 + 12);
-	if (fread(vp, 12, nv, f) != nv || fread(ix, 12, nt, f) != nt) { free(vp); free(ix); fclose(f); return -2; }
+	// b124 (two crash dumps from players, b123: a data abort here, ctris NULL - "the game sometimes crashes at the beginning of
+	// another match right after the last one", "random crash when started a custom map, right at the start of loading
+	// screen"): the triangle table is the level's biggest block (Ruined Tokyo 11.5 MB, Underground 9.2, E-Center 8.7, Train
+	// Station 8.3) and the heap had no piece that large left. It is taken first now, before the file's temporary arrays, and
+	// every block is checked: no memory -> -3 (load_level_ex makes room and tries again) instead of writing through NULL.
+	// b126: <map>.gclip (tools/clipopen.c, the data builder) marks the player walls with nothing visible behind them that has no
+	// bullet mesh: they stop the player, not bullets, grenades or sight lines (the bullet meshes, cob_*, still do). No file: as
+	// before. b132 (GitHub #5: bomb site A's wall "goes all the way up to the sky"): version 2 adds caps - walls kept for bullets
+	// because something visible needs them, but only up to a height: above it they stop the player only (a copy cut at the cap
+	// is added for bullets, below). Read before the triangle table, which takes room for those copies too.
+	unsigned char *clip = NULL; unsigned nclip = 0, ncap = 0, ncapd = 0; struct GCap { unsigned tri; float z; } *caps = NULL;
+	{ char cp[160]; int pl_ = (int)strlen(path); if (pl_ > 5 && pl_ < (int)sizeof(cp) - 2 && !strcmp(path + pl_ - 5, ".gcol")) { snprintf(cp, sizeof(cp), "%.*s.gclip", pl_ - 5, path);
+		FILE *cf = fopen(cp, "rb"); unsigned hd[3];
+		if (cf && fread(hd, 4, 3, cf) == 3 && !memcmp(hd, "GCLP", 4) && (hd[1] == 1 || hd[1] == 2) && hd[2] == nt && (clip = malloc((nt + 7) / 8)) != NULL) {
+			unsigned nb = (nt + 7) / 8, pad = ((nb + 3) & ~3u) - nb; unsigned char z4[4];
+			if (fread(clip, 1, nb, cf) != nb) { free(clip); clip = NULL; }
+			else if (hd[1] == 2 && (!pad || fread(z4, 1, pad, cf) == pad) && fread(&ncap, 4, 1, cf) == 1 && ncap && ncap < 65536 && (caps = malloc(ncap * sizeof(*caps))) != NULL) {
+				if (fread(caps, sizeof(*caps), ncap, cf) != ncap) { free(caps); caps = NULL; ncap = 0; } }
+			else ncap = 0; }
+		if (cf) fclose(cf); } }
+	ctris = malloc(sizeof(Tri) * (nt + 1 + 2 * ncap)); nctri = 0;
+	float *vp = ctris ? malloc(nv * 12 + 12) : NULL; unsigned *ix = vp ? malloc(nt * 12 + 12) : NULL;
+	if (!ix) { free(vp); free(ctris); ctris = NULL; free(clip); free(caps); fclose(f); col_oom = (unsigned)(sizeof(Tri) * (nt + 1)); return -3; }
+	if (fread(vp, 12, nv, f) != nv || fread(ix, 12, nt, f) != nt) { free(vp); free(ix); free(ctris); ctris = NULL; free(clip); free(caps); fclose(f); return -2; }
 	if (fread(&nspawn, 4, 1, f) != 1 || nspawn < 0) nspawn = 0;
-	spawns = malloc(sizeof(Spawn) * (nspawn + 1)); nspawn = (int)fread(spawns, sizeof(Spawn), nspawn, f);
-	unsigned char *mats = calloc(nt + 1, 1); if (ver >= 2 && fread(mats, 1, nt, f) != nt) memset(mats, 0, nt);
+	spawns = malloc(sizeof(Spawn) * (nspawn + 1)); unsigned char *mats = calloc(nt + 1, 1);
+	if (!spawns || !mats) { free(vp); free(ix); free(mats); free(ctris); free(spawns); ctris = NULL; spawns = NULL; nspawn = 0; free(clip); free(caps); fclose(f); col_oom = nt + 1; return -3; }
+	nspawn = (int)fread(spawns, sizeof(Spawn), nspawn, f);
+	if (ver >= 2 && fread(mats, 1, nt, f) != nt) memset(mats, 0, nt);
 	fclose(f);
-	ctris = malloc(sizeof(Tri) * (nt + 1)); nctri = 0;
+	unsigned capk = 0; int capq[64][2]; int ncapq = 0;   // b132: capped walls met in the loop (their ctris index, the cap's slot)
 	float mnx = 1e9, mny = 1e9, mxx = -1e9, mxy = -1e9;
 	for (unsigned i = 0; i < nt; i++) {
 		if (ix[i * 3] >= nv || ix[i * 3 + 1] >= nv || ix[i * 3 + 2] >= nv) continue;
 		Tri *t = &ctris[nctri];
 		if (ver >= 3) { t->mat = mats[i] & 15; t->flags = mats[i] >> 4; }
 		else { t->mat = mats[i]; t->flags = TF_PLAYER | TF_BULLET; }   // v2 files: every triangle blocked the player
+		if (clip && (clip[i >> 3] >> (i & 7) & 1) && (t->flags & TF_PLAYER)) { t->flags &= ~TF_BULLET; nclip++; }   // b126
+		while (capk < ncap && caps[capk].tri < i) capk++;
+		int capped = capk < ncap && caps[capk].tri == i && (t->flags & TF_PLAYER) && (t->flags & TF_BULLET);   // b132
 		if (t->mat > 8) t->mat = 0;
 		float *A = vp + ix[i * 3] * 3, *B = vp + ix[i * 3 + 1] * 3, *C = vp + ix[i * 3 + 2] * 3;
 		t->a = v3(A[0], A[1], A[2]); t->b = v3(B[0], B[1], B[2]); t->c = v3(C[0], C[1], C[2]);
@@ -91,19 +132,35 @@ static int load_col(const char *path) {
 		t->zmin = fminf(A[2], fminf(B[2], C[2])); t->zmax = fmaxf(A[2], fmaxf(B[2], C[2]));
 		mnx = fminf(mnx, fminf(A[0], fminf(B[0], C[0]))); mxx = fmaxf(mxx, fmaxf(A[0], fmaxf(B[0], C[0])));
 		mny = fminf(mny, fminf(A[1], fminf(B[1], C[1]))); mxy = fmaxf(mxy, fmaxf(A[1], fmaxf(B[1], C[1])));
+		if (capped && ncapq < 64) { capq[ncapq][0] = nctri; capq[ncapq][1] = (int)capk; ncapq++; }
 		nctri++;
+	}
+	col_cap0 = nctri;
+	for (int q = 0; q < ncapq; q++) {   // b132: a capped wall stops the player to its top; bullets meet a copy of it cut at the cap
+		Tri *t = &ctris[capq[q][0]]; float zc = caps[capq[q][1]].z; V3 P[4]; int np = tri_below(t->a, t->b, t->c, zc, P);
+		t->flags &= ~TF_BULLET; ncapd++;
+		for (int k = 1; k + 1 < np; k++) {
+#ifdef CAPTEST
+			if (nctri - col_cap0 < 256) col_cap_src[nctri - col_cap0] = capq[q][0];
+#endif
+			Tri *u = &ctris[nctri++]; *u = *t; u->flags = TF_BULLET; u->a = P[0]; u->b = P[k]; u->c = P[k + 1];
+			u->zmin = fminf(u->a.z, fminf(u->b.z, u->c.z)); u->zmax = fmaxf(u->a.z, fmaxf(u->b.z, u->c.z)); }
 	}
 	col_zmin = 1e9f; for (int i = 0; i < nctri; i++) if ((ctris[i].flags & TF_PLAYER) && ctris[i].zmin < col_zmin) col_zmin = ctris[i].zmin;
 	if (col_zmin > 1e8f) col_zmin = 0;
-	free(vp); free(ix); free(mats);
+	free(vp); free(ix); free(mats); free(clip); free(caps); col_nclip = nclip; col_ncap = ncapd;
 	if (!nctri) { mnx = mny = 0; mxx = mxy = 1; }
 	gx0 = mnx - CELL; gy0 = mny - CELL; gw = (int)((mxx - gx0) / CELL) + 2; gh = (int)((mxy - gy0) / CELL) + 2;
 	int *cnt = calloc(gw * gh, sizeof(int)), *pcnt = calloc(gw * gh, sizeof(int));
+	if (!cnt || !pcnt) { free(cnt); free(pcnt); col_free(); col_oom = (unsigned)(sizeof(int) * gw * gh); return -3; }   // b124
 	for (int pass = 0; pass < 2; pass++) {
 		if (pass == 1) {
-			cstart = malloc(sizeof(int) * (gw * gh + 1)); pstart = malloc(sizeof(int) * (gw * gh + 1)); cstart[0] = pstart[0] = 0;
+			cstart = malloc(sizeof(int) * (gw * gh + 1)); pstart = malloc(sizeof(int) * (gw * gh + 1));
+			if (!cstart || !pstart) { free(cnt); free(pcnt); col_free(); col_oom = (unsigned)(sizeof(int) * gw * gh); return -3; }   // b124
+			cstart[0] = pstart[0] = 0;
 			for (int i = 0; i < gw * gh; i++) { cstart[i + 1] = cstart[i] + cnt[i]; pstart[i + 1] = pstart[i] + pcnt[i]; }
 			clist = malloc(sizeof(int) * (cstart[gw * gh] + 1)); plist = malloc(sizeof(int) * (pstart[gw * gh] + 1));
+			if (!clist || !plist) { col_oom = (unsigned)(sizeof(int) * (cstart[gw * gh] + 1)); free(cnt); free(pcnt); col_free(); return -3; }   // b124 (col_free frees cstart too: the size first)
 			memset(cnt, 0, sizeof(int) * gw * gh); memset(pcnt, 0, sizeof(int) * gw * gh);
 		}
 		for (int i = 0; i < nctri; i++) {
@@ -499,6 +556,30 @@ static int smf_pick(const Player *p, V3 dir) {
 		float dx = m->p[3].x - m->p[0].x, dy = m->p[3].y - m->p[0].y, l = sqrtf(dx * dx + dy * dy);
 		if (l < 30) { dx = m->p[2].x - m->p[0].x; dy = m->p[2].y - m->p[0].y; l = sqrtf(dx * dx + dy * dy); }   // a climb straight up: its small step in
 		if (l < 1) continue; float c = (dx * dir.x + dy * dir.y) / l; if (c > bc) { bc = c; best = i; } }
+	return best;
+}
+// b129 (the user's PC footage, "TDM Electronics Center", 2:26-2:38): over the spot of a special maneuver the PC shows its keys
+// with a small arrow down to the obstacle while the player is near it and looking its way (the railing over the yard, from
+// about 8 m off to standing at it), and nothing at walls and rungs that only look climbable (no maneuver: none on the PC).
+// Here: the nearest maneuver within 6 m on the player's floor (70 cm) whose way is within 75 degrees of the view; the prompt's
+// place is the middle of the obstacle face's lower edge (a railing's top, a ladder's first metre, at most 1.6 m over the zone).
+// *k: 1 inside the zone (a jump does it now), else 0.45 .. 0.85 by distance.
+static int smf_prompt(const Player *p, float yaw, V3 *at, float *k) {
+	if (!smf_n || !p->grounded || p->mantle_t > 0 || p->slide_t > 0) return -1;
+	int best = -1; float bd = 600.f * 600.f, bc = cosf(75 * 3.14159f / 180), fx = cosf(yaw), fy = sinf(yaw);
+	for (int i = 0; i < smf_n; i++) { const SmfMan *m = &smf_m[i];
+		if (fabsf(p->pos.z - m->zz) > 70) continue;
+		float cx = (m->zx[0] + m->zx[1] + m->zx[2] + m->zx[3]) / 4, cy = (m->zy[0] + m->zy[1] + m->zy[2] + m->zy[3]) / 4, d = (cx - p->pos.x) * (cx - p->pos.x) + (cy - p->pos.y) * (cy - p->pos.y);
+		int in = smf_inside(m, p->pos.x, p->pos.y); if (in) d = 0; else if (d >= bd) continue;
+		float dx = m->p[3].x - m->p[0].x, dy = m->p[3].y - m->p[0].y, l = sqrtf(dx * dx + dy * dy);
+		if (l < 30) { dx = m->p[2].x - m->p[0].x; dy = m->p[2].y - m->p[0].y; l = sqrtf(dx * dx + dy * dy); }
+		if (l < 1 || (dx * fx + dy * fy) / l < bc) continue;
+		if (!in) { float ox = cx - p->pos.x, oy = cy - p->pos.y, ol = sqrtf(ox * ox + oy * oy); if (ol > 1 && (ox * fx + oy * fy) / ol < 0.5f) continue; }   // (the spot ahead, not behind)
+		if (best < 0 || d < bd) { best = i; bd = d; } }
+	if (best < 0) return -1;
+	const SmfMan *m = &smf_m[best]; V3 a = v3((m->f[2].x + m->f[3].x) / 2, (m->f[2].y + m->f[3].y) / 2, fminf((m->f[2].z + m->f[3].z) / 2, m->zz + 160) + 8);
+	if (fabsf(a.x - m->p[0].x) + fabsf(a.y - m->p[0].y) > 900) a = v3(m->p[1].x, m->p[1].y, fminf(m->p[1].z, m->zz + 160));   // (no face: the path's first step)
+	*at = a; *k = smf_inside(m, p->pos.x, p->pos.y) ? 1 : 0.85f - 0.4f * sqrtf(bd) / 600;
 	return best;
 }
 // b104 (user, on the Vita: "running over the buses in urban felt really slow and like the player went too high ... the part

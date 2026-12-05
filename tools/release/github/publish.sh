@@ -1,7 +1,7 @@
 #!/bin/bash
 # Puts the Vita port of Ghost in the Shell: First Assault on your GitHub account: creates the public repository
 # gitsfa-vita from gitsfa-vita-source.tar.gz (the source WITHOUT any game data), and publishes release v1.0 with
-# GITSFA-Vita.vpk, the data builder's zip and the screenshots.
+# GITSFA-Vita.vpk and the data builder's zip (the screenshots go into the repository: docs/screenshots/, in the README).
 # Usage, in WSL (Ubuntu), from this folder:   bash publish.sh
 # It asks before creating anything, and stops if the repository already exists.
 set -euo pipefail
@@ -48,7 +48,6 @@ echo "    as one commit by $LOGIN (GitHub's no-reply address: your e-mail addres
 echo "  - publish release $TAG with:"
 echo "      GITSFA-Vita.vpk                      $(du -h "$VPK" | cut -f1)"
 echo "      GITSFA-Vita-DataBuilder-win64.zip    $(du -h "$ZIP" | cut -f1)"
-echo "      $(ls "$HERE"/screenshots/*.jpg | wc -l) screenshots"
 read -r -p "Go ahead? [y/N] " ok
 [[ "$ok" == [yY] ]] || { echo "stopped, nothing was published"; exit 0; }
 
@@ -72,7 +71,7 @@ gh repo create "$LOGIN/$REPO" --public --source . --remote origin --push \
 gh repo edit "$LOGIN/$REPO" --add-topic ps-vita --add-topic psvita --add-topic vitasdk --add-topic vitagl --add-topic homebrew \
   --add-topic ghost-in-the-shell >/dev/null || echo "(couldn't set the topics; not important)"
 echo "== publishing release $TAG"
-gh release create "$TAG" "$VPK" "$ZIP" "$HERE"/screenshots/*.jpg --repo "$LOGIN/$REPO" --target main \
+gh release create "$TAG" "$VPK" "$ZIP" --repo "$LOGIN/$REPO" --target main \
   --title "1.0" --notes-file "$HERE/release-notes.md"
 echo
 echo "== done: https://github.com/$LOGIN/$REPO"

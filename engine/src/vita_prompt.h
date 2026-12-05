@@ -95,8 +95,12 @@ static void vp_glyph(int g, float cx, float cy, float size, float a) {
 		if (nd >= 0) hud_text(nd, cx, cy + ls * 0.34f, ls, 2, wh, HUD_Z4, g == VP_LS ? "L" : "R");
 	}
 }
+// b125 (OPTIONS > CONTROLS > BUTTONS): while the match's own prompts are drawn (vp_game, main.c), a button token names the
+// action that sits on that button by default, so it is drawn as the button the player put that action on (vp_map, main.c
+// cfg_apply). The menus' prompts are the buttons themselves (vp_game 0).
+static int vp_game; static unsigned char vp_map[VP_COUNT];   // vp_map[k] = the glyph drawn for token k in the match (0 everywhere = as written)
 static int vp_tok(const char *s, int *len) {   // s points after '{'; the token, len = chars up to and including '}'
-	for (int k = 0; k < VP_COUNT; k++) { size_t n = strlen(VP_TOK[k]); if (!strncmp(s, VP_TOK[k], n) && s[n] == '}') { *len = (int)n + 1; return k; } }
+	for (int k = 0; k < VP_COUNT; k++) { size_t n = strlen(VP_TOK[k]); if (!strncmp(s, VP_TOK[k], n) && s[n] == '}') { *len = (int)n + 1; return vp_game && vp_map[k] ? vp_map[k] - 1 : k; } }
 	return -1;
 }
 static float vp_text_w(const char *s, float size) {

@@ -1,0 +1,25 @@
+**Version 1.1 is out** (build 139): https://github.com/OWNER/gitsfa-vita/releases/tag/v1.1
+
+**Make your data again** with the new data builder from the release, then copy its `gitsfa` folder over the old one in `ux0:data/` (let VitaShell replace the files, your settings stay) and install the new VPK. Some fixes are in the data. The builder now also works with the Steam download of the game.
+
+New:
+- enemies drop the gun they used, and you can pick up any gun (OPTIONS > GAME > PICK UP GUNS)
+- gyro aim (while aiming or always) and flick stick (OPTIONS > CONTROLS > GYRO)
+- button remapping (OPTIONS > CONTROLS > BUTTONS)
+- change your name (OPTIONS > GAME > PROFILE > NAME)
+- drive your own Tachikoma in Terminal Conquest (hold Square beside it)
+- anti-aliasing can be turned off (OPTIONS > GRAPHICS)
+- climb / vault prompts like on PC
+
+Fixed:
+- crashes when loading the next match or a custom match
+- results / menus with no text or striped panels
+- invisible walls blocking bullets
+- MPX reload, AK47 iron sights, M99D shot delay carrying over to the pistol, respawning with a picked-up gun
+- both teams spawning together (Train Station, Ghost Assault) and spawning next to enemies
+- CM2010 / sniper scopes missing the spawn effect, the class label above the operative, the P-90 ammo counter
+- LAN players with slower loading getting dropped at the countdown (not tested with two Vitas yet)
+
+About ladders: only the ones you could climb on PC are climbable, and those now show the prompt. The HACKED picture and PSS9's reflections are the game's own, as on PC.
+
+Everyone in a room needs 1.1. Please keep sending logs (ux0:data/gitsfa/boot.log) if something breaks!

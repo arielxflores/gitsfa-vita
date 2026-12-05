@@ -7,8 +7,10 @@ content offline, with bots, and with other Vitas over ad-hoc, Wi-Fi or the inter
 **The game's data is not here and is not in the download.** You make it on your own PC from your own copy of the PC
 game with the data builder (below). No code of the original game is used: the executable is not opened, patched or run.
 
-This is version **1.0**, the first release. It has been played on one PS Vita. Multiplayer has only been tested with one Vita and
-a computer playing the second player, so please expect problems there and report them.
+This is version **1.1** (build 139): the fixes for what players reported after 1.0, and new options (pick up any gun,
+gyro aim and flick stick, button mapping, your own name, driving your Tachikoma). It has been played on one PS Vita.
+Multiplayer has only been tested with one Vita and a computer playing the second player, so please expect problems there
+and report them. **Coming from 1.0: make your data again** with this release's data builder (see Installing).
 
 ## Screenshots
 
@@ -27,10 +29,12 @@ Taken on a PS Vita (the line at the top left of the match pictures is from the a
 
 - 17 maps: 13 battlefields and the four training rooms (tutorial, shooting range).
 - Team Deathmatch, Demolition, Terminal Conquest, Elimination and Ghost Assault, against and alongside bots.
-- The 12 operatives with their skills (Tier 1 / Tier 2, SkillSync), outfits and the 50 weapons of the armory.
+- The 12 operatives with their skills (Tier 1 / Tier 2, SkillSync), outfits and the 50 weapons of the armory; enemies drop
+  the gun they used, and you can pick up any of them.
+- Drive your own Tachikoma in Terminal Conquest, or let it fight on its own.
 - The front end: operative, armory, custom match, profile, options; touch works in every menu.
 - Multiplayer rooms for up to 8 players: AD-HOC, LAN (same Wi-Fi) and INTERNET with a room code.
-- 60 frames a second in game during matches.
+- 60 frames a second on most maps.
 
 ## What you need
 
@@ -46,10 +50,16 @@ Taken on a PS Vita (the line at the top left of the match pictures is from the a
    `GITSFA-Vita-DataBuilder-win64.zip`.
 2. On the PC: unzip the data builder to a short path (for example `C:\GITSFA`), double-click `Build GITS data.bat`
    and drag your install's `Game Files` folder into the window. It takes about an hour (30 to 90 minutes) and only reads your
-   install. `README_FIRST.txt` in the zip has the steps; `README.txt` has the details. (The game's intro movie is
+   install. If it stops with a FAILED step (for example out of memory while other programs are busy), run it again: it
+   redoes only what failed. `README_FIRST.txt` in the zip has the steps; `README.txt` has the details. (The game's intro movie is
    not a video in the install: the builder draws it on your PC from the scene's own files, `tools/intro`.)
 3. Copy the `gitsfa` folder it makes to `ux0:data/` on the Vita (so that `ux0:data/gitsfa/hud.ghud` exists).
 4. Install `GITSFA-Vita.vpk` with VitaShell and start "GITS First Assault".
+
+**Updating from 1.0:** some fixes are in the data (the invisible walls, the SEO MPX's reload, the AK47's sights), so run
+this release's data builder again (it accepts the current Steam download of the game too) and copy its `gitsfa` folder over
+the one in `ux0:data/`, letting VitaShell replace the files (your settings, `config.bin`, stay). Then install the new VPK.
+1.1 also starts with 1.0's data, but without those fixes.
 
 If the Vita shows an error when installing or starting after a long session, restart the Vita and try again.
 
@@ -71,6 +81,11 @@ If the Vita shows an error when installing or starting after a long session, res
 | Select (hold) | scoreboard (Terminal Conquest: call the Tachikoma) |
 
 Menus: D-pad or left stick, Cross to select, Circle to go back, or touch.
+
+OPTIONS > CONTROLS puts any action on another button and has GYRO AIM (while aiming or always), its sensitivity and
+FLICK STICK. Your own Tachikoma: hold Square beside it to get in, hold Circle to get out (or OPTIONS > GAME > MY
+TACHIKOMA: YOU DRIVE). OPTIONS > GAME > PICK UP GUNS: ANY GUN or LOADED ONLY (the guns of your loadout); PROFILE > NAME
+changes your name. OPTIONS > GRAPHICS > ANTI-ALIASING can be turned off (from the next start).
 
 ## Playing together
 
@@ -106,8 +121,8 @@ address and room code.
 ## Known limits
 
 - One real PS Vita has run it. PS TV and other firmware set-ups are untested.
-- Internet rooms have not been played between two Vitas yet, and the keyboard for the room code has not been tried on
-  hardware.
+- Internet, LAN and ad-hoc rooms have not been played between two Vitas yet (one Vita and a computer only), and the
+  keyboard for the room code has not been tried on hardware.
 - Ghost Storage dips below 60 for moments; Urban and Train Station can show a few late frames.
 - The operative Ishikawa's menu figure lacks a few loose hair strands the PC shows.
 - No accounts, shop, ranks or anything else that needed the game's servers.

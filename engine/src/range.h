@@ -222,6 +222,19 @@ static void range_update(float dt, V3 eye) {
 // player collision only (no bullet meshes), and its tall invisible ring (16 sides, ~21-27 m from the spawns, 30 m high)
 // keeps the player in while the targets stand outside it (make_grange.py). Its walls - vertical, over 10 m tall, nearer to
 // the spawns than any target - still stop the player, no longer bullets. Call after the collision is loaded.
+// b124 (Discord / GitHub, Combat Training: "my bullets won't go past the ring platform I'm standing on", "Seems there's a
+// transparent wall around me"): the training room's platform has the same kind of ring - player walls 3.6-6.7 m tall,
+// 3-15 m from the spawns - and its targets stand beyond it; tutorial.h calls range_col_open(300) once its targets are set
+static void range_col_open(float hmin, const char *who) {
+	if (!RG.n || !nctri || nspawn <= 0) return;
+	float cx = 0, cy = 0; for (int i = 0; i < nspawn; i++) { cx += spawns[i].x; cy += spawns[i].y; } cx /= nspawn; cy /= nspawn;
+	float tmin = 1e9f; for (int i = 0; i < RG.n; i++) for (int k = 0; k < (RG.t[i].type == 1 ? RG.t[i].nwp : 1) && k < 4; k++) tmin = fminf(tmin, hypotf(RG.t[i].wp[k][0] - cx, RG.t[i].wp[k][1] - cy));
+	int n = 0;
+	for (int i = 0; i < nctri; i++) { Tri *t = &ctris[i]; if (!(t->flags & TF_BULLET) || !(t->flags & TF_PLAYER) || t->mat != 0 || fabsf(t->n.z) > 0.2f || t->zmax - t->zmin < hmin) continue;   // (player walls only: coc_player)
+		float mx = (t->a.x + t->b.x + t->c.x) / 3 - cx, my = (t->a.y + t->b.y + t->c.y) / 3 - cy; if (hypotf(mx, my) >= tmin) continue;
+		t->flags &= ~TF_BULLET; n++; }
+	if (n) { col_rebuild_lists(); logp("%s: %d boundary walls let shots through (targets from %.0f m)\n", who, n, tmin / 100); }
+}
 static void range_col_fix(void) {
 	if (!RG.n || !RG.loop || !nctri || nspawn <= 0) return;
 	float cx = 0, cy = 0; for (int i = 0; i < nspawn; i++) { cx += spawns[i].x; cy += spawns[i].y; } cx /= nspawn; cy /= nspawn;

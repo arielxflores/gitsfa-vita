@@ -134,4 +134,16 @@ static FILE *glz_fopen_ex(const char *path, int pieces, int *packed) {
 	return f;
 }
 static FILE *glz_fopen(const char *path) { return glz_fopen_ex(path, 0, NULL); }
+// b132 (user: "include the option to pick up guns you don't have loaded from the ground"): a whole file in memory, unpacked when
+// packed - for a loader thread (no GL, no logp); NULL when it is missing or no memory. *n = its size.
+static unsigned char *glz_slurp(const char *path, size_t *n) {
+	*n = 0; FILE *p = fopen(path, "rb"); if (!p) return NULL;
+	unsigned char h[12]; size_t hn = fread(h, 1, 12, p); unsigned raw = 0, blk = 0; size_t sz = 0;
+	if (hn == 12 && glz_header(h, &raw, &blk)) sz = raw; else { fseek(p, 0, SEEK_END); long l = ftell(p); sz = l > 0 ? (size_t)l : 0; }
+	fclose(p); if (!sz || sz > (32u << 20)) return NULL;
+	unsigned char *b = malloc(sz); if (!b) return NULL;
+	FILE *f = glz_fopen(path); if (!f) { free(b); return NULL; }
+	size_t got = fread(b, 1, sz, f); fclose(f); if (got != sz) { free(b); return NULL; }
+	*n = sz; return b;
+}
 #endif

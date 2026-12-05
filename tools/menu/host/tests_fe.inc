@@ -64,7 +64,21 @@
 	menu_fe_open(FE_LOBBY); fe_frame(0, 0.1f); menu_fe_open(FE_OPTIONS); MFE.sel[FE_OPTIONS] = -1; fe_frame(0, 1.0f); fe_shot("fe_options");
 	swipe(300, 400, 120); swipe(300, 400, 120); fe_frame(0, 1.0f); fe_frame(0, 1.0f); fe_shot("fe_options_buttons");   // swipe to the button list (sprint)
 	fe_frame(MB_R, 0.1f); fe_frame(0, 1.0f); fe_shot("fe_options_gfx");
+	{ int a0 = cfg.aa_off; char v[64]; mfe_aa_run = 0; cfg.aa_off = 1; fe_frame(0, 0.5f); fe_shot("fe_options_gfx_aa_off");   // b131: ANTI-ALIASING OFF (NEXT START)
+	  fe_opt_value(&cfg, &FE_OPT_GRAPHICS[2], v, sizeof(v)); printf("options aa: \"%s\" (want OFF (NEXT START))\n", v);
+	  cfg.aa_off = a0; mfe_aa_run = -1; fe_frame(0, 0.2f); }
 	fe_frame(MB_R, 0.1f); fe_frame(0, 1.0f); fe_shot("fe_options_game");
+	{ int t0 = cfg.tk_pilot; char v[64]; cfg.tk_pilot = 1; swipe(300, 400, 120); fe_frame(0, 1.0f); fe_frame(0, 0.5f); fe_shot("fe_options_game_tk");   // b131: MY TACHIKOMA YOU DRIVE
+	  for (int r = 0; r < FE_NOPT[2]; r++) if (FE_OPT_GAME[r].key == OK_TKP) { fe_opt_value(&cfg, &FE_OPT_GAME[r], v, sizeof(v)); printf("options my tachikoma: \"%s\" (want YOU DRIVE)\n", v); }
+	  cfg.tk_pilot = t0; fe_frame(0, 0.2f); }
+	{ char n0[20]; memcpy(n0, cfg.name, sizeof(n0)); mfe_name_on = 1; mfe_name_edit = t_name_edit;   // b127: PROFILE > NAME on the front end
+	  for (int k = 0; k < 3; k++) fe_frame(MB_DOWN, 0.1f); fe_frame(0, 1.0f); fe_shot("fe_options_name");
+	  fe_frame(MB_OK, 0.1f); fe_frame(0, 0.2f); printf("options name: row %d, keyboard opened %d time(s) by Cross (want 5, 1)\n", MFE.sel[FE_OPTIONS], t_name_calls);
+	  tapid(MU_ID(MU_K_ROW, 5)); fe_frame(0, 0.2f); printf("options name: keyboard opened %d time(s) after a tap (want 2)\n", t_name_calls);
+	  snprintf(cfg.name, sizeof(cfg.name), "WWWWWWWWWWWWWWWW"); fe_frame(0, 0.5f); fe_shot("fe_options_name_long");
+	  menu_fe_open(FE_LOBBY); fe_frame(0, 1.0f); fe_shot("fe_lobby_name_long"); menu_fe_open(FE_OPTIONS); MFE.ocat = 2; fe_frame(0, 0.5f);
+	  mfe_name_on = 0; fe_frame(0, 0.5f); fe_shot("fe_options_name_off"); fe_frame(MB_OK, 0.1f); printf("options name: in the match %d time(s) (want 2)\n", t_name_calls);
+	  memcpy(cfg.name, n0, sizeof(n0)); mfe_name_edit = 0; }
 	fe_frame(MB_R, 0.1f); fe_frame(0, 1.0f); fe_shot("fe_options_sound");
 	fe_frame(MB_LEFT, 0.1f); fe_frame(0, 0.5f); fe_frame(MB_BACK, 0.1f); fe_frame(0, 0.5f); fe_shot("fe_options_alert");   // a change, then CLOSE: ALERT
 	fe_frame(MB_RIGHT, 0.1f); fe_frame(MB_OK, 0.1f); fe_frame(0, 0.3f); printf("options alert: screen %d vol %.2f (want the old value back)\n", MFE.screen, cfg.vol_master);

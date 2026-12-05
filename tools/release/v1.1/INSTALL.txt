@@ -1,0 +1,41 @@
+Ghost in the Shell: First Assault for the PS Vita - 1.1 (build 139)
+=============================================================================
+
+Contents of this folder
+  GITSFA-Vita.vpk                       the game: the same file as out\gitsfa-b139.vpk
+  GITSFA-Vita-DataBuilder-win64.zip     the data builder: the same file as work\release-b138\ (build 132's package with the
+                                        August build's checksums for the 3 Elimination files; it takes the July and the
+                                        August 2017 build of the game - tested on both on your PC)
+  discord-post.txt                      the text for the Discord thread (update.sh prints it with your link)
+  github\                               update.sh: puts the 1.1 source (gitsfa-vita-source.tar.gz, no game data) into
+                                        your gitsfa-vita repository, publishes release v1.1 with the VPK and the data
+                                        builder, then (after asking again) answers each issue (replies\N.md) and closes
+                                        the fixed ones (replies\plan.txt: 1, 4-10 closed; 11 and 12 answered, left open;
+                                        2 and 3 answered, already closed)
+  vitadb\                               submit-vitadb-update.sh and issue.md: the "[UPDATE]" request for VitaDB
+
+Nothing here is public yet. Every script shows what it is about to do and asks before doing it.
+
+Publishing (WSL / Ubuntu)
+  cd /mnt/c/Users/<your Windows user name>/Documents/vita-agent-use/gitsfa-release-1.1/github
+  bash update.sh                   source + release v1.1, then the issue comments, then prints the Discord post
+  cd ../vitadb
+  bash submit-vitadb-update.sh     shows the VitaDB update request and asks before posting it
+  Then paste the Discord post into the thread yourself.
+
+update.sh works in ~/gitsfa-vita (the copy publish.sh made for 1.0; it gets one from GitHub if that is gone).
+It stops without changing anything if that copy has changes of its own. Running it again skips what is done.
+
+What becomes public
+  - the source of build 139 (engine, data builder, converters, test tools, docs/WIKI_NOTES.md) as one commit made
+    as your GitHub login with GitHub's no-reply address; the screenshots in docs/screenshots stay
+  - release v1.1 ("1.1"): the release notes (release-notes.md), GITSFA-Vita.vpk, GITSFA-Vita-DataBuilder-win64.zip
+    (the same names as in 1.0, so the README's "latest release" link gets the new files); release v1.0 stays
+  - 12 issue comments in your name (no reporter is named in any of them)
+  Not public: any game data, your libshacccg.suprx, your internet address, room codes.
+
+For players (in the release notes and the README)
+  Make the data again with the 1.1 data builder and copy its gitsfa folder over the old one in ux0:data/
+  (VitaShell: replace the files; config.bin, the settings, stays), then install the VPK. 1.1 starts with 1.0's data
+  too, but without the fixes that are in the data (invisible walls, the MPX's reload, the AK47's sights).
+  Everyone in a room needs 1.1.

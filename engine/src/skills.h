@@ -2587,10 +2587,13 @@ static void sk_hud_digits(int v, float cx, float cy, float h, const float *col) 
 }
 // ---- Vita button glyphs in skill prompts (Vita prompts rule: no PC keys). Markup: {R} {L} shoulder plates, {DR} D-pad right
 // (hud.ghud btn.dpr: the skill button), {SQ} Square (btn.sq: SkillSync), {X} Cross, {O} Circle. Letters inside plates >= 20 px.
+#include "vita_prompt.h"   // b125: vp_game / vp_map (an action on another button) and its glyphs
 enum { SKG_R, SKG_L, SKG_DR, SKG_SQ, SKG_X, SKG_O, SKG_N };
 static float sk_glyph_w(int g, float size) { return g == SKG_R || g == SKG_L ? fmaxf(size * 1.25f, 34) : size * 1.15f; }
 static void sk_glyph(int g, float x, float cy, float size, const float *col) {   // x: left edge, cy: centre line (Vita px)
 	float w = sk_glyph_w(g, size), r = size * 0.55f, cx = x + w * 0.5f;
+	{ static const int SK2VP[SKG_N] = { VP_R, VP_L, VP_RIGHT, VP_SQUARE, VP_CROSS, VP_CIRCLE };   // b125: an action moved to another button (OPTIONS > CONTROLS) shows that button
+	  int v = SK2VP[g]; if (vp_game && vp_map[v] && vp_map[v] - 1 != v) { vp_glyph(vp_map[v] - 1, cx, cy, size, col[3]); return; } }
 	if (g == SKG_R || g == SKG_L) {   // shoulder button: a plate (dark fill, outline) with the letter
 		float ls = fmaxf(20, size * 0.8f), h = fmaxf(size * 0.95f, ls * 1.15f); static const float bg[4] = { 0.02f, 0.05f, 0.07f, 0.7f };
 		float b4[4] = { bg[0], bg[1], bg[2], bg[3] * col[3] }; sk_hud_rect(x, cy - h * 0.5f, x + w, cy + h * 0.5f, b4); sk_hud_frame(x, cy - h * 0.5f, x + w, cy + h * 0.5f, 2, col);

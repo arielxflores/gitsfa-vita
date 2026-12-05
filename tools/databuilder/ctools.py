@@ -7,6 +7,7 @@
 #                                            vm_<gun>.vis for every gun of DATA_DIR/weapons.txt, a few guns at a time
 #   ctools.py intro INTRO_DIR OUT.mp4 [jobs] b119: the intro cut scene drawn to a video (tools/intro/render_intro.py with the
 #                                            software rasteriser tools/intro/introrender.c)
+#   ctools.py clipopen MAPS_DIR              b126: <map>.gclip for every <map>.gcol + .gmap (tools/clipopen.c, GitHub #5)
 #   ctools.py build-all OUT_DIR [cc]         (packaging) every tool into OUT_DIR
 import os, sys, subprocess
 H = os.path.dirname(os.path.abspath(__file__)); T = os.path.join(H, '..'); E = os.path.join(T, '..', 'engine', 'src')
@@ -21,6 +22,7 @@ SRC = {   # name: (sources, flags)
     'glz': ([os.path.join(T, 'glz', 'glz.c')], ['-O2', '-w']),   # perf b56: packs the big data files (engine/src/glz.h)
     'introrender': ([os.path.join(T, 'intro', 'introrender.c')], ['-O2', '-w']),   # b119: the intro video's frames (tools/intro)
     'vmvis': ([os.path.join(T, 'lod', 'vmvis.c')], ['-O2', '-w', '-I' + os.path.join(T, 'weapons', 'sgl')]),   # b60: light first-person meshes (tools/lod)
+    'clipopen': ([os.path.join(T, 'clipopen.c')], ['-O2', '-w']),   # b126: the player walls that stop no bullet (<map>.gclip, GitHub #5)
 }
 def build(name, out, cc='cc', extra=()):
     srcs, fl = SRC[name]
@@ -54,6 +56,14 @@ if __name__ == '__main__':
             while todo and len(run) < n: g = todo.pop(0); run.append((g, subprocess.Popen([exe, d, o, g], stdout=subprocess.PIPE, text=True)))
             g, pr = run.pop(0); out, _ = pr.communicate(); print(out.strip()[:160], flush=True); bad += pr.returncode != 0
         if bad: raise SystemExit('vmvis failed for %d guns' % bad)
+    elif cmd == 'clipopen':   # b126: MAPS_DIR -> <map>.gclip beside every <map>.gcol that has its .gmap (raw files, as make_map.py writes them)
+        m = sys.argv[2]; exe = tool('clipopen'); bad = 0
+        for g in sorted(f for f in os.listdir(m) if f.endswith('.gcol')):
+            s = g[:-5]
+            if not os.path.exists(os.path.join(m, s + '.gmap')): continue
+            r = subprocess.run([exe, os.path.join(m, g), os.path.join(m, s + '.gmap'), os.path.join(m, s + '.gclip')], capture_output=True, text=True)
+            print((r.stdout or r.stderr).strip(), flush=True); bad += r.returncode != 0
+        if bad: raise SystemExit('clipopen failed for %d maps' % bad)
     elif cmd == 'intro':
         src, out = sys.argv[2], sys.argv[3]; jobs = sys.argv[4] if len(sys.argv) > 4 else '2'
         env = dict(os.environ); env['GITSFA_EXE_INTRORENDER'] = tool('introrender')

@@ -174,6 +174,7 @@ static void wvm_fix_tracks(Model *M, int g, int idle, const char *who) {
 	(void)fixes;
 }
 static int wvm_fp_off;   // b60: test switch (ux0:data/gitsfa/nofp): the light first-person meshes are not loaded
+static void wslot_finish(WSlot *w, int def, int cy);
 static int wslot_load_ptr(WSlot *w, int def, const char *dir) {
 	if (def < 0 || def >= nwdef) return -10;
 	int cy = wvm_cyborg && wdef[def].kind == WK_KNIFE;
@@ -199,6 +200,22 @@ static int wslot_load_ptr(WSlot *w, int def, const char *dir) {
 	if (!cy) { snprintf(p, sizeof(p), "%svm_%s.gvm", dir, wdef[def].sh); r = model_load(&w->m, p); }
 	if (r < 0) { memset(&w->m, 0, sizeof(w->m)); w->def = -1; return r; }
 	if (!wvm_fp_off && !cy) { snprintf(p, sizeof(p), "%svm_%s.gfp", dir, wdef[def].sh); model_fp_load(&w->m, p); }   // b60: its light first-person meshes, if the data has them (b63: not the cyborg's)
+	wslot_finish(w, def, cy);
+	return 0;
+}
+// b133: a slot takes a model built elsewhere (wpn.h's pick-ups: read on another thread, uploaded a piece a frame); M is emptied.
+// The slot's own gun is put down first (kept in the cache when VRAM allows, as wslot_load_ptr does).
+static void wslot_adopt(WSlot *w, int def, Model *M) {
+#ifdef WCACHE_N
+	wcache_hit = 0;
+	if (!(w->ok && w->def != def && !w->cy && wcache_park(w))) wslot_free_ptr(w);
+#else
+	wslot_free_ptr(w);
+#endif
+	w->m = *M; memset(M, 0, sizeof(*M));
+	wslot_finish(w, def, 0);
+}
+static void wslot_finish(WSlot *w, int def, int cy) {   // after the model is in w->m: clips, attachments, ammo (b133: shared)
 	w->cy = cy;
 	anim_init(&w->a, &w->m); w->def = def; w->ok = 1;
 	for (int k = 0; k < CL_N; k++) { w->c[k] = model_find_clip(&w->m, CL_NAME[k]); w->len[k] = model_clip_len(&w->m, w->c[k]); }
@@ -208,7 +225,6 @@ static int wslot_load_ptr(WSlot *w, int def, const char *dir) {
 	if (wdef[def].kind != WK_KNIFE && wdef[def].kind != WK_GRENADE) wvm_fix_tracks(&w->m, w->grip, w->c[CL_IDLE], wdef[def].sh);   // b55: parts off the gun in some clips (SEBURO M5, M4A1); guns only
 	w->ammo = wdef[def].mag; w->res = wdef[def].res;
 	anim_set_base(&w->a, w->c[CL_IDLE], 0, 0);
-	return 0;
 }
 static int wslot_load(int s, int def, const char *dir) { return wslot_load_ptr(&wsl[s], def, dir); }
 static void wslot_refill(int s) { WSlot *w = &wsl[s]; if (w->ok) { w->ammo = wdef[w->def].mag; w->res = wdef[w->def].res; } }

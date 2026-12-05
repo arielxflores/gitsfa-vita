@@ -1,0 +1,56 @@
+# databuilder: the August 2017 build of the game (the current Steam download, GitHub #2 / #3): its versions of the files of
+# extract_list.txt it changed (names, sizes and CRCs only, no game data), and the menu pictures its menus use instead of the
+# ones it dropped. extract.py takes an "alt" row when the list's own entry is not in the install, the "add" rows when it took
+# any "alt" row (the August build). "drop" rows: files the August build no longer has (its menus
+# use the "add" pictures). Columns after the first as in extract_list.txt.
+alt	copy	DEMX	map/FixedMap/Fix_Ghost_Storage/SafeZone_out.nif	map\FixedMap\Fix_Ghost_Storage\SafeZone_out.nif	66113	5638c8d5
+alt	copy	DEMX	map/FixedMap/Fix_Port/SafeZone_out.nif	map\FixedMap\Fix_Port\SafeZone_out.nif	112525	92f62c24
+alt	copy	DEMX	map/FixedMap/Fix_Urban/SafeZone_out.nif	map\FixedMap\Fix_Urban\SafeZone_out.nif	83552	7088fb89
+alt	copy	ANIMOUT	model/ActorGhost/ReiKo/Reiko_A/Hair.nif	model\ActorGhost\ReiKo\Reiko_A\Hair.nif	208919	bfb06413
+alt	copy	ANIMOUT	model/ActorGhost/ReiKo/Reiko_A/Reiko_Hair_C.dds	model\ActorGhost\ReiKo\Reiko_A\Reiko_Hair_C.dds	22000	c8e6350f
+alt	copy	ANIMOUT	model/ActorGhost/ReiKo/Reiko_A/Reiko_Hair_D.dds	model\ActorGhost\ReiKo\Reiko_A\Reiko_Hair_D.dds	1398256	3aab9025
+alt	copy	ANIMOUT	model/ActorGhost/ReiKo/Reiko_A/Reiko_Hair_S.dds	model\ActorGhost\ReiKo\Reiko_A\Reiko_Hair_S.dds	174904	10ac3525
+alt	copy	ANIMOUT	weapon/MG_M249/1st/M249_Body.nif	weapon\MG_M249\1st\M249_Body.nif	898181	b60311f3
+alt	copy	ANIMOUT	weapon/Parts/ScopeSight/CHROMA732/1st/CHROMA732.nif	weapon\Parts\ScopeSight\CHROMA732\1st\CHROMA732.nif	373374	a49096bb
+alt	copy	ANIMOUT	weapon/Parts/ScopeSight/CHROMA732/1st/Cross.dds	weapon\Parts\ScopeSight\CHROMA732\1st\Cross.dds	65664	45a1a88d
+alt	copy	ANIMOUT	model/ActorGhost/Togusa/Togusa_ordinary/Togusa_ordinary_TPS.nif	model\ActorGhost\Togusa\Togusa_ordinary\Togusa_ordinary_TPS.nif	2267745	fe9ae958
+alt	copy	ANIMOUT	model/ActorGhost/Togusa/Togusa_ordinary03/Togusa_Ordinary03_TPS.nif	model\ActorGhost\Togusa\Togusa_ordinary03\Togusa_Ordinary03_TPS.nif	2269471	32eeaf76
+alt	copy	UI	ui/Config/Table.ini	ui\Config\Table.ini	99236	3def6dab
+alt	copy	UI	ui/GFx_DA/Data/CharacterSelect.gfx	ui\GFx_DA\Data\CharacterSelect.gfx	280096	b069a19b
+alt	copy	UI	ui/GFx_DA/Data/CharacterSelect_I3.dds	ui\GFx_DA\Data\CharacterSelect_I3.dds	1003648	537d7aa4
+alt	copy	UI	ui/GFx_DA/Data/Menus.gfx	ui\GFx_DA\Data\Menus.gfx	190541	ce9dafba
+alt	copy	UI	ui/GFx_DA/Data/Menus_I1.dds	ui\GFx_DA\Data\Menus_I1.dds	286848	08b027e9
+alt	copy	UI	ui/GFx_DA/Data/ResourceTemplate.gfx	ui\GFx_DA\Data\ResourceTemplate.gfx	116806	135b55db
+alt	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I1.dds	ui\GFx_DA\Data\ResourceTemplate_I1.dds	1028288	058c387a
+alt	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I11.dds	ui\GFx_DA\Data\ResourceTemplate_I11.dds	1040512	c7be2d3b
+alt	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I14.dds	ui\GFx_DA\Data\ResourceTemplate_I14.dds	995936	74517135
+alt	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I1E.dds	ui\GFx_DA\Data\ResourceTemplate_I1E.dds	1032384	00078be8
+alt	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I4A.dds	ui\GFx_DA\Data\ResourceTemplate_I4A.dds	1012064	73f8c3ed
+alt	copy	UI2	ui/GFx_DA/CharacterSelect.swf	ui\GFx_DA\CharacterSelect.swf	743405	9627a201
+alt	copy	UI2	ui/GFx_DA/ClanPopup.swf	ui\GFx_DA\ClanPopup.swf	87291	347c4ac4
+alt	copy	UI2	ui/GFx_DA/Gacha.swf	ui\GFx_DA\Gacha.swf	605483	1497cfbe
+alt	copy	UI2	ui/GFx_DA/MainWG.swf	ui\GFx_DA\MainWG.swf	1887926	ce2ee7cd
+alt	copy	UI2	ui/GFx_DA/Menus.swf	ui\GFx_DA\Menus.swf	164625	2ed67db5
+alt	copy	UI2	ui/GFx_DA/ResourceTemplate.swf	ui\GFx_DA\ResourceTemplate.swf	15410000	deb378d0
+alt	copy	UI2	ui/GFx_DA/Store.swf	ui\GFx_DA\Store.swf	41673	374b2d16
+add	copy	UI	ui/GFx_DA/Data/ClanPopup_I1D.dds	ui\GFx_DA\Data\ClanPopup_I1D.dds	105728	e964879f
+add	copy	UI	ui/GFx_DA/Data/Gacha_I3.dds	ui\GFx_DA\Data\Gacha_I3.dds	1024208	4093715a
+add	copy	UI	ui/GFx_DA/Data/Gacha_I68.dds	ui\GFx_DA\Data\Gacha_I68.dds	960384	8244c05f
+add	copy	UI	ui/GFx_DA/Data/MainWG_I1B.dds	ui\GFx_DA\Data\MainWG_I1B.dds	262272	b4859bb0
+add	copy	UI	ui/GFx_DA/Data/MainWG_I1E.dds	ui\GFx_DA\Data\MainWG_I1E.dds	114176	1af31433
+add	copy	UI	ui/GFx_DA/Data/Store_I8.dds	ui\GFx_DA\Data\Store_I8.dds	9856	100ec628
+add	copy	UI	ui/GFx_DA/Data/CharacterSelect_I35.dds	ui\GFx_DA\Data\CharacterSelect_I35.dds	867456	0c207006
+add	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I11D.dds	ui\GFx_DA\Data\ResourceTemplate_I11D.dds	992000	9287e314
+add	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I120.dds	ui\GFx_DA\Data\ResourceTemplate_I120.dds	995936	e754fc1f
+add	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I19F.dds	ui\GFx_DA\Data\ResourceTemplate_I19F.dds	200048	96f353bd
+add	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I1B9.dds	ui\GFx_DA\Data\ResourceTemplate_I1B9.dds	999984	fe7951a4
+add	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I1EF.dds	ui\GFx_DA\Data\ResourceTemplate_I1EF.dds	999984	f37811e5
+add	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I1F3.dds	ui\GFx_DA\Data\ResourceTemplate_I1F3.dds	999984	9762ef58
+add	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I339.dds	ui\GFx_DA\Data\ResourceTemplate_I339.dds	980224	9dbdd228
+drop	copy	UI	ui/GFx_DA/Data/CharacterSelect_I91.dds	ui\GFx_DA\Data\CharacterSelect_I91.dds	867456	cb749491
+drop	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I111.dds	ui\GFx_DA\Data\ResourceTemplate_I111.dds	992000	01aeb12a
+drop	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I193.dds	ui\GFx_DA\Data\ResourceTemplate_I193.dds	882592	5dd0ccd2
+drop	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I1AF.dds	ui\GFx_DA\Data\ResourceTemplate_I1AF.dds	999984	91d8a5c7
+drop	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I1DF.dds	ui\GFx_DA\Data\ResourceTemplate_I1DF.dds	999984	c07e773f
+drop	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I1E3.dds	ui\GFx_DA\Data\ResourceTemplate_I1E3.dds	999984	67d41551
+drop	copy	UI	ui/GFx_DA/Data/ResourceTemplate_I273.dds	ui\GFx_DA\Data\ResourceTemplate_I273.dds	1040528	7a8e3ae3

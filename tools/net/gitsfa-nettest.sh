@@ -120,7 +120,7 @@ round() {   # round <number> <what the line is> [peer.py's line options...]
 import re, sys
 t = open(sys.argv[1], errors='replace').read(); ms, snaps, drops, n = [], 0, 0, 0
 for m in re.finditer(r'^net: host ([0-9.]+) ms/frame main.*? (\d+) snapshots .*?ring drops (\d+)/(\d+)', t, re.M):
-    n += 1; ms.append(float(m.group(1))); snaps += int(m.group(2)); drops += int(m.group(3)) + int(m.group(4))
+    n += 1; ms.append(float(m.group(1))); snaps += int(m.group(2)); drops = max(drops, int(m.group(3)) + int(m.group(4)))   # (b134: the counts are since the room opened, not per second)
 if n: print('   the host side of the match: %d s logged, network code %.2f ms a frame on average (worst second %.2f), %.1f snapshots a second, packets dropped inside the game: %d' % (n, sum(ms) / n, max(ms), snaps / n, drops))
 i = t.find('net: everyone is in'); fps = [float(x) for x in re.findall(r'^fps ([0-9.]+)', t[i:] if i >= 0 else '', re.M)]
 if fps: print('   frame rate in the match (a line a second): average %.1f, lowest %.1f, seconds under 55: %d of %d' % (sum(fps) / len(fps), min(fps), sum(f < 55 for f in fps), len(fps)))

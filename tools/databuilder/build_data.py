@@ -98,6 +98,8 @@ def steps(a):
                                                  'shooting', 'trainstation', 'tutorial3', 'urban', 'zioplant')], X, title='skies'))
     S.append(Step('gchk', 'maps', [py(os.path.join(HERE, 'ctools.py'), 'gchk', M, M)], [M + '/%s.gchk' % s for s, _ in MAPS],
                   ['map_' + s for s, _ in MAPS], title='map chunk split'))
+    S.append(Step('clip', 'maps', [py(os.path.join(HERE, 'ctools.py'), 'clipopen', M)], [M + '/%s.gclip' % s for s, _ in MAPS],
+                  ['map_' + s for s, _ in MAPS], title='invisible walls'))   # b126 (GitHub #5): the player walls that stop no bullet (tools/clipopen.c)
     for stem, _ in MAPS:   # the grading fit draws 32 views of the map (CPU), so one step per map
         S.append(Step('grading_' + stem, 'maps', [py(os.path.join(HERE, 'grading.py'), '{CG}', M, D, stem)], [D + '/%s.glut' % stem],
                       X + ['map_' + stem, 'sky'], title='colour grading ' + stem))
@@ -323,6 +325,22 @@ def collect(a, env):
         elif not os.path.exists(dst) or os.path.getsize(dst) != os.path.getsize(p) or os.path.getmtime(dst) < os.path.getmtime(p):
             shutil.copyfile(p, dst)
         made.append(nm)
+    # b130: the skins only the August 2017 build of the game has (Summer, Motoko's CASUAL IV: vm/make_skins.py finds every skin
+    # folder of the install) - their models go along with the chr_skins.txt / chr_hi.txt rows that name them
+    extra = []
+    for lst, col in (('chr_skins.txt', None), ('chr_hi.txt', 2)):
+        lp = next((os.path.join(d, lst) for d in src if os.path.exists(os.path.join(d, lst))), None)
+        for ln in (open(lp) if lp else ()):
+            f_ = ln.split()
+            if ln.startswith('#') or len(f_) < 2 or (col is None and f_[1] == 'a'): continue
+            nm = (f_[col] if col is not None else 'chr_%s_%s' % (f_[0], f_[1])) + '.gvm'
+            if nm in names or nm in extra: continue
+            p = next((os.path.join(d, nm) for d in src if os.path.exists(os.path.join(d, nm))), None)
+            if p is None: continue
+            dst = os.path.join(out, nm); p = packed(p, a.work)
+            if not os.path.exists(dst) or os.path.getsize(dst) != os.path.getsize(p) or os.path.getmtime(dst) < os.path.getmtime(p): shutil.copyfile(p, dst)
+            made.append(nm); extra.append(nm)
+    if extra: log('%d model(s) of the skins only the August 2017 build of the game has: %s' % (len(extra), ', '.join(extra)))
     for f in os.listdir(out):   # nothing else in the data folder (an old tut_intro.mp4 stays only when asked for)
         if f not in made and f != 'manifest.sha256' and f.endswith(('.mp4', '.gmap', '.000', '.001')) and f not in names: os.remove(os.path.join(out, f))
     man = {nm: sha256(os.path.join(out, nm)) for nm in sorted(made)}
@@ -337,8 +355,15 @@ def known_good():
     lines (b60): the light first-person meshes, read and compared with those figures when their hash differs"""
     kg = {}; var = {}
     for ln in open(os.path.join(HERE, 'known_good.sha256')):
-        if ln.startswith('~'): f = ln[1:].split(); var[f[0]] = (f[1], f[2], int(f[3]))   # (b122: also '~ <name> size <magic hex> <bytes>')
-        elif ln.strip() and not ln.startswith('#'): h, nm = ln.split(None, 1); kg[nm.strip()] = h
+        if ln.startswith('~'): f = ln[1:].split(); var.setdefault(f[0], []).append((f[1], f[2], int(f[3])))   # (b122: also '~ <name> size <magic hex> <bytes>')
+        elif ln.strip() and not ln.startswith('#'): h, nm = ln.split(None, 1); kg[nm.strip()] = {h}
+    # b130: the files that come out otherwise from the August 2017 build of the game (the current Steam download: its own versions
+    # of a few models, menu files and animations, extract_alt.txt) - either hash is right
+    p2 = os.path.join(HERE, 'known_good_2017-08.sha256')
+    if os.path.exists(p2):
+        for ln in open(p2):
+            if ln.startswith('~'): f = ln[1:].split(); var.setdefault(f[0], []).append((f[1], f[2], int(f[3])))
+            elif ln.strip() and not ln.startswith('#'): h, nm = ln.split(None, 1); kg.setdefault(nm.strip(), set()).add(h)
     return kg, var
 
 def decodes(path, spec):
@@ -374,17 +399,24 @@ def same_shape(path, spec):
     kind, magic, size = spec
     try:
         with open(path, 'rb') as f: m = f.read(4)
+        if m == b'GLZ1' and magic != m.hex():   # b124: a packed file (glz.h) - its contents are compared (vm_mpx.gvm: the packed size follows the numbers)
+            import ctools, tempfile
+            with tempfile.TemporaryDirectory() as td:
+                q = os.path.join(td, 'x'); subprocess.run([ctools.tool('glz'), 'd', path, q], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                with open(q, 'rb') as f: m = f.read(4)
+                return m.hex() == magic and os.path.getsize(q) == size
         return m.hex() == magic and os.path.getsize(path) == size
-    except OSError: return False
+    except (OSError, subprocess.CalledProcessError): return False
 
 def check(man, missing, out=None, dev=False, own_intro=False):
     kg, var = known_good()
     if own_intro: kg.pop('tut_intro.mp4', None)   # (--intro-video: your own recording is not compared with the drawn intro)
-    ok = [n for n in man if kg.get(n) == man[n]]; diff = [n for n in man if n in kg and kg[n] != man[n]]
+    ok = [n for n in man if man[n] in kg.get(n, ())]; diff = [n for n in man if n in kg and man[n] not in kg[n]]
     new = [n for n in man if n not in kg and not (own_intro and n == 'tut_intro.mp4')]
-    vok = [n for n in diff if n in var and var[n][0] == 'video' and out and decodes(os.path.join(out, n), var[n])]
-    lok = [n for n in diff if n in var and var[n][0] == 'gfp' and out and light_mesh_ok(os.path.join(out, n), var[n])]   # b60
-    sok = [n for n in diff if n in var and var[n][0] == 'size' and out and same_shape(os.path.join(out, n), var[n])]   # b122
+    fits = lambda n, kind, fn: out and any(v[0] == kind and fn(os.path.join(out, n), v) for v in var.get(n, ()))   # (b130: a rule per build)
+    vok = [n for n in diff if fits(n, 'video', decodes)]
+    lok = [n for n in diff if fits(n, 'gfp', light_mesh_ok)]   # b60
+    sok = [n for n in diff if fits(n, 'size', same_shape)]   # b122
     dv = [n for n in diff if dev and n.endswith('.gmm') and not n.endswith('_em.gmm')]   # --dev: the radar step reuses old PNGs
     real = [n for n in diff if n not in vok and n not in dv and n not in lok and n not in sok]
     log('check against known_good.sha256: %d of %d files ok (%d identical to the reference build%s%s)' % (

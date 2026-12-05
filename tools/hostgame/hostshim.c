@@ -240,6 +240,8 @@ int sceIoDclose(SceUID fd) { int i = fd - 0x7000; if (i < 0 || i >= HG_MAXD || !
 
 // ------------------------------------------------------------------ input, power, modules (the autoplay drives the game)
 int sceCtrlSetSamplingMode(int mode) { (void)mode; return 0; }
+int sceMotionStartSampling(void) { return 0; }   // b124: no motion sensor on the host (gyro aim reads zero)
+int sceMotionGetState(SceMotionState *s) { if (s) memset(s, 0, sizeof(*s)); return 0; }
 int sceCtrlPeekBufferPositive(int port, SceCtrlData *pad, int count) { (void)port; for (int i = 0; i < count; i++) { memset(&pad[i], 0, sizeof(*pad)); pad[i].lx = pad[i].ly = pad[i].rx = pad[i].ry = 128; pad[i].timeStamp = hg_vget(); } return count; }
 int sceCtrlReadBufferPositive(int port, SceCtrlData *pad, int count) { return sceCtrlPeekBufferPositive(port, pad, count); }
 int sceTouchSetSamplingState(int port, int state) { (void)port; (void)state; return 0; }
@@ -489,6 +491,17 @@ void glGenerateMipmap(GLenum target) {
 	hg_tex_alloc(T, hg_bound[hg_unit], hg_loff(T, n)); T->nlev = n; T->gxm.data = T->data;
 }
 void *vglGetTexDataPointer(GLenum target) { (void)target; HTex *T = hg_curtex(); return T ? T->data : NULL; }
+// b138 (model.h md_defer_step): the engine grows a texture's chain itself - a block from vitaGL's GPU pool, level 0 copied by the
+// DMA controller, the texture pointed at the new block. A transfer still pending for the texture would land in the old block on
+// the Vita (lost): reported. The block is the texture's memory from here on (its size as malloc gave it: a later level that fits
+// stays in place, as vgl_realloc does)
+void *vglForceAllocAligned(uint32_t a, uint32_t size, GLboolean for_gpu) { (void)for_gpu; void *p = NULL; if (a < sizeof(void *)) a = sizeof(void *); if (posix_memalign(&p, a, size ? size : 1)) return NULL; memset(p, 0xCD, size); return p; }
+void vglOverloadTexDataPointer(GLenum target, void *data) {
+	(void)target; HTex *T = hg_curtex(); GLuint id = hg_bound[hg_unit]; if (!T) { hg_report(SITE, "GL-NO-TEXTURE", "vglOverloadTexDataPointer with no live texture bound"); return; }
+	for (int i = 0; i < hgx_n; i++) if (hgx[i].tex == id) { hg_report(SITE, "UPLOAD-PENDING-ON-OVERLOAD", "texture %u: its memory replaced while an upload into the old block had not finished", id); break; }
+	T->data = data; T->size = data ? malloc_usable_size(data) : 0; T->gxm.data = data;
+}
+int sceDmacMemcpy(void *dst, const void *src, SceSize size) { memcpy(dst, src, size); return 0; }
 SceGxmTexture *vglGetGxmTexture(GLenum target) { (void)target; HTex *T = hg_curtex(); return T ? &T->gxm : NULL; }
 void vglTexImageDepthBuffer(GLenum target) { (void)target; }
 int sceGxmTextureInitLinear(SceGxmTexture *t, const void *data, SceGxmTextureFormat fmt, unsigned int w, unsigned int h, unsigned int mips) {
@@ -691,6 +704,7 @@ void glBindRenderbuffer(GLenum t, GLuint r) { GLCHECK(); (void)t; (void)r; }
 void glRenderbufferStorage(GLenum t, GLenum f, GLsizei w, GLsizei h) { GLCHECK(); (void)t; (void)f; (void)w; (void)h; }
 void glFramebufferRenderbuffer(GLenum t, GLenum a, GLenum rt, GLuint r) { GLCHECK(); (void)t; (void)a; (void)rt; (void)r; }
 GLenum glCheckFramebufferStatus(GLenum t) { GLCHECK(); (void)t; return 0x8CD5; }
+GLenum glGetError(void) { return GL_NO_ERROR; }   // b124 (the host never runs out of texture memory)
 void glBlendFuncSeparate(GLenum a, GLenum b, GLenum c, GLenum d) { GLCHECK(); (void)a; (void)b; (void)c; (void)d; }
 void glFramebufferTexture2D(GLenum t, GLenum a, GLenum tt, GLuint tex, GLint level) { GLCHECK(); (void)t; (void)a; (void)tt; (void)level; if (hg_fb) hg_fbtex[hg_fb] = tex; if (tex && (tex >= HG_MAXTEX || !hgt[tex].live)) hg_report(SITE, "GL-NOT-LIVE", "glFramebufferTexture2D(%u)", tex); }
 // ---- state (no effect)

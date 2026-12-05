@@ -19,7 +19,7 @@ bad=$(cd "$B" && find . -type f \( -iname '*.g[a-z][a-z]' -o -iname '*.gab' -o -
       -o -iname '*.npy' -o -iname '*.sdf' -o -iname '*.wav' -o -iname '*.mp4' -o -iname '*.jpg' -o -iname '*.png' -o -iname '*.fsb' -o -iname '*.dat' \) | sort)
 if [ -n "$bad" ]; then echo "NOT CLEAN:"; echo "$bad"; exit 1; fi
 
-for f in tools/databuilder/extract.py tools/databuilder/datarc.py tools/databuilder/extract_list.txt tools/databuilder/check/extract_ref.txt; do
+for f in tools/databuilder/extract.py tools/databuilder/datarc.py tools/databuilder/extract_list.txt tools/databuilder/extract_alt.txt tools/databuilder/known_good_2017-08.sha256 tools/databuilder/check/extract_ref.txt; do
   [ -s "$B/$f" ] || { echo "missing $f"; exit 1; }
 done
 
@@ -34,7 +34,7 @@ cp "$R/tools/lib/meshopt/LICENSE.txt" "$W/meshoptimizer-LICENSE.txt"
 cp /usr/share/doc/mingw-w64-common/copyright "$W/mingw-w64-runtime-LICENSE.txt"
 cat > "$W/README.txt" <<'EOF'
 Prebuilt Windows versions of the port's own C tools (sources in tools\): gchk.exe, portraits.exe, navedges.exe, navgen.exe,
-glz.exe, vmvis.exe, introrender.exe (tools\databuilder\ctools.py builds them), adpcm.dll (tools\audio\adpcm.c) and meshopt.dll (meshoptimizer 0.23, MIT licence:
+glz.exe, vmvis.exe, introrender.exe, clipopen.exe (tools\databuilder\ctools.py builds them), adpcm.dll (tools\audio\adpcm.c) and meshopt.dll (meshoptimizer 0.23, MIT licence:
 meshoptimizer-LICENSE.txt). Cross-built with mingw-w64 GCC 13, statically linked: the mingw-w64 runtime and winpthreads
 notices are in mingw-w64-runtime-LICENSE.txt; the GCC runtime parts are under the GCC Runtime Library Exception.
 EOF

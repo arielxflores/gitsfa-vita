@@ -423,6 +423,12 @@ static void vis_elems_sk(const MMesh *m) { skin_draw_elems(m->sp); vis_st.verts 
 #define VIS_BLEND(m) ((m)->blend & 15)
 static int vis_chr_lod(const Model *M, int lod) { int nl = chr_nlods(M); return lod >= nl ? nl - 1 : lod < 0 ? 0 : lod; }
 // the non-additive meshes of one part with the program in use (vis_upal / vu_pal)
+// b132 (Discord: "the issue with scopes and the spawn effect ... the cs2010"): a viewmodel's hip-only parts (blend 3: the sniper
+// rifles' scope tubes, 802 + 1274 triangles on the CM2010, M99D, SA50, MM200, SEBURO SR, SEO90, SR-V97, L118; the red dots'
+// housings) are opaque parts drawn while not aiming (wpn_vm.h), but the looks below skipped them as late blends: the scope
+// stayed a plain gun while the rest became the spawn hologram (or the camouflage). vis_viewmodel sets this while it draws.
+static int vis_mesh_hip;
+#define VIS_SKIP_BM(b) (MD_BM_LATE(b) && !((b) == 3 && vis_mesh_hip))
 static void vis_meshes(const VisObj *o) {
 	const Model *M = o->M; const float *pal = o->pal; glActiveTexture(GL_TEXTURE0); GLint up = vis_upal >= 0 ? vis_upal : vu_pal;
 	if (o->sk && o->sk->ok && o->sk->cur >= 0 && !chr_gpu_skin) {   // chr.h / skin.h: 16-byte skinned positions / normals + the plan's static uv / bone buffer
@@ -435,7 +441,7 @@ static void vis_meshes(const VisObj *o) {
 				if (k < 0 || !m->sp || SKIN_OUT_BYTES(m->sp) > c->cap[k]) continue;
 				glUniform4fv(up, 3, md_identity); skin_bind_out(m->sp, c->vbo[c->cur][k]); vis_elems_sk(m); } }
 	} else if (o->skv && !md_gpu_skin) {   // model.h CPU skinning (skin.h output of this frame)
-		for (int i = 0; i < M->nmesh; i++) { const MMesh *m = &M->mesh[i]; if (MD_BM_LATE(VIS_BLEND(m)) || !md_lod_ok(m) || i < md_mesh0 || i >= md_mesh1) continue;
+		for (int i = 0; i < M->nmesh; i++) { const MMesh *m = &M->mesh[i]; if (VIS_SKIP_BM(VIS_BLEND(m)) || !md_lod_ok(m) || i < md_mesh0 || i >= md_mesh1) continue;
 			glBindTexture(GL_TEXTURE_2D, M->tex[m->tex]);
 			if (m->rigid >= 0) { glUniform4fv(up, 3, &pal[m->rigid * 12]); vis_attr32(m->rvbo); vis_elems(m); }
 			else if (i < SKF_MESH && o->skv[i]) { glUniform4fv(up, 3, md_identity); skin_bind_out(m->sp, o->skv[i]); vis_elems_sk(m); } }
@@ -443,7 +449,7 @@ static void vis_meshes(const VisObj *o) {
 		// one-entry palette, the others with their palette windows (model.h model_draw_pal)
 		int npal = o->npal > 0 ? o->npal : M->npal, pb = -1, lod = o->sk ? vis_chr_lod(M, o->lod) : 0;
 		for (int i = 0; i < M->nmesh; i++) { const MMesh *m = &M->mesh[i];
-			if (MD_BM_LATE(VIS_BLEND(m)) || i < md_mesh0 || i >= md_mesh1) continue;
+			if (VIS_SKIP_BM(VIS_BLEND(m)) || i < md_mesh0 || i >= md_mesh1) continue;
 			if (o->sk ? !(chr_mesh_lods(m) & (1 << lod)) : !md_lod_ok(m)) continue;
 			if (m->rigid >= 0) { if (m->rigid >= npal) continue; glUniform4fv(up, 3, pal + m->rigid * 12); pb = -1; }
 			else if (m->pbase != pb && m->pbase < npal) { pb = m->pbase; md_upload_window(up, pal, pb, npal); }   // (model.h: 4 rows per entry, at most 48 entries = pal[192])
@@ -826,7 +832,7 @@ static int vis_viewmodel(const Model *VMm, const float *mvp, const float *K, con
 	float sp = vis_spawn_amount(sk_local);
 	if (sp > 0) {   // round-start hologram
 		float t2[4]; vis_spawn_tint(tint, sp, t2); vis_vm_normal(VMm, mvp, P, ld, t2, nofog);
-		model_palette(VMm, P, pal); vis_spawn_overlay(&o, mvp, zero, sp, 1 / 12.0f, 0.5f);
+		model_palette(VMm, P, pal); vis_mesh_hip = ads < 0.5f; vis_spawn_overlay(&o, mvp, zero, sp, 1 / 12.0f, 0.5f); vis_mesh_hip = 0;   // (b132: the scope tubes too)
 		vis_spawn_screen();
 		return 1;
 	}
@@ -841,8 +847,10 @@ static int vis_viewmodel(const Model *VMm, const float *mvp, const float *K, con
 	else vis_vm_glows(VMm, mvp, P, ld, tint, nofog);
 	model_palette(VMm, P, pal);
 	glDepthMask(GL_TRUE); glDisable(GL_CULL_FACE); vis_blend_premul();
+	vis_mesh_hip = ads < 0.5f;   // (b132: the scope tubes take the camouflage too)
 	if (vis_r_ok && vis_scr_ok) { VisRL R; vis_camo_rl(&R, VIS_CAMO_SELF, c, e, h, 0); if (ba > 0.01f) R.infl[1] = 0.5f; vis_rdraw(&o, mvp, zero, &R); }
 	else { VisLook L; vis_glass_look(&L, VIS_GLASS_SELF, c * 0.5f, e, h, 0, (float)vis_clock); if (ba > 0.01f) L.infl[1] = 0.5f; vis_draw_mvp(&o, mvp, zero, &L); }
+	vis_mesh_hip = 0;
 	glDisable(GL_BLEND);
 	return 1;
 }

@@ -15,6 +15,7 @@ i=0
 for line in "$@"; do
 	d="$O/i$i"; mkdir -p "$d"; echo "$line" > "$d/netauto.txt"; [ "${VERBOSE:-1}" = 1 ] && touch "$d/verbose"   # (the per-second fps / bots lines)
 	v="NET_VERSION_$i"; [ -n "${!v:-}" ] && echo "${!v}" > "$d/netversion.txt"
+	v="LOAD_DELAY_$i"; [ -n "${!v:-}" ] && echo "${!v}" > "$d/loaddelay.txt"   # (b132: "12" or "12 1" - that instance loads as slowly as a Vita, GitHub #12)
 	[ -n "${NET_STUN:-}" ] && echo "$NET_STUN" > "$d/net_stun.txt"; [ -n "${NET_IGD:-}" ] && echo "$NET_IGD" > "$d/net_igd.txt"   # (b108: the internet room's STUN server / router description, tools/net/fake_router.py)
 	( cd "$d"; HG_OUT="$d" HG_REALTIME=1 HG_AUDIO_OFF=1 HG_NET_NAME="P$i" HG_STATUS_EVERY=1800 HG_MAX_FRAMES=$((T * 70)) nice -n 5 timeout "$T" "$B" > run.out 2> run.err; echo "instance $i exit $?" >> "$O/exits.txt" ) &
 	sleep "${STAGGER:-1}"; i=$((i + 1))

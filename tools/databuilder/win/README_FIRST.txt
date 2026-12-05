@@ -16,6 +16,8 @@ Ghost in the Shell: Stand Alone Complex - First Assault Online.
 Good to know
 - It only reads the install's "Game Files" folder and never changes it. Nothing is downloaded
   or sent anywhere.
+- Both the July 2017 and the August 2017 build of the game work (the August one is what Steam
+  downloads today).
 - Free disk space: about 8 GB on the drive you unzipped to. The "work" folder grows to about 7 GB
   (files unpacked from the game, plus working copies); the finished "gitsfa" folder is about
   850 MB. Delete the "work" folder when you are done.
