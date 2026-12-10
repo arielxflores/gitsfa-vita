@@ -116,6 +116,17 @@ static const NetTr TR_INET = { "INTERNET", udp_up, udp_poll_up, udp_open, udp_cl
 
 // ------------------------------------------------------------------ PDP (ad-hoc)
 static int pdp_sock = -1, pdp_stage; static SceNetEtherAddr pdp_mac;
+// b142 (GitHub #12: "AD-HOC UNAVAILABLE - Ad-hoc connection failed (-2146433535)" = 0x80100601, SCE_APPUTIL_ERROR_NOT_INITIALIZED):
+// the ad-hoc NetCheck dialog needs the application utility library, which was started only by net_lobby.h vita_user_name - on a
+// Vita's first start (the default name), never again once config.bin held a name. Now started once here for both.
+static int net_apputil(void) {
+#ifdef HG_HOST
+	return 1;
+#else
+	static int au; if (!au) { SceAppUtilInitParam ip; SceAppUtilBootParam bp; memset(&ip, 0, sizeof(ip)); memset(&bp, 0, sizeof(bp)); int r = sceAppUtilInit(&ip, &bp); au = r >= 0 || r == (int)SCE_APPUTIL_ERROR_BUSY ? 1 : -1; }
+	return au;
+#endif
+}
 static int pdp_up(char *msg, int n) {
 	if (net_lib_init(msg, n) < 0) return -1;
 	int r = sceSysmoduleLoadModule(SCE_SYSMODULE_PSPNET_ADHOC); if (r < 0) { snprintf(msg, n, "Ad-hoc module missing (0x%08X)", r); return -1; }
@@ -123,6 +134,7 @@ static int pdp_up(char *msg, int n) {
 	SceNetAdhocctlAdhocId id; memset(&id, 0, sizeof(id)); id.type = SCE_NET_ADHOCCTL_ADHOCTYPE_RESERVED; memcpy(id.data, NET_ADHOC_ID, SCE_NET_ADHOCCTL_ADHOCID_LEN);
 	r = sceNetAdhocctlInit(&id); if (r < 0 && r != (int)SCE_ERROR_NET_ADHOCCTL_ALREADY_INITIALIZED) { snprintf(msg, n, "Ad-hoc control failed (0x%08X)", r); return -1; }
 	// the system dialog joins (or forms) the ad-hoc group of this game
+	if (net_apputil() < 0) { snprintf(msg, n, "Ad-hoc dialog failed (application utility)"); return -1; }   // (b142: GitHub #12)
 	SceNetCheckDialogParam dp; sceNetCheckDialogParamInit(&dp); static SceNetAdhocctlGroupName gn; memset(&gn, 0, sizeof(gn)); dp.groupName = &gn;
 	memcpy(dp.npCommunicationId.data, NET_ADHOC_ID, 9); dp.npCommunicationId.term = 0; dp.npCommunicationId.num = 0;
 	dp.mode = SCE_NETCHECK_DIALOG_MODE_PSP_ADHOC_CONN; dp.timeoutUs = 0;

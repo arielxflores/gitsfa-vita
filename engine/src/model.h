@@ -67,7 +67,11 @@ static int model_mesh_rigid(const unsigned char *v, int nv) {
 }
 #include "glz.h"   // perf b56: packed models
 #include "texup.h"   // perf b56: mip chains with one reallocation
+#ifdef __vita__   // (the Vita build and the host game, tools/hostgame: -D__vita__ with its shim)
 #include <psp2/kernel/dmac.h>   // b138: md_grow
+#else   // b142: the data builder's host tools (tools/lod/vmvis.c, tools/chars/host) compile this file without the Vita headers
+#define sceDmacMemcpy(d, s, n) memcpy((d), (s), (n))
+#endif
 #include <stdint.h>
 // b133 (user: "include the option to pick up guns you don't have loaded from the ground"): a model READ ON ANOTHER THREAD. With
 // D, model_load_file / model_fp_load_file do no GL at all: the texture levels, the meshes' vertices and indices and the skin

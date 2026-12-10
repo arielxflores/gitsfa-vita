@@ -7,7 +7,7 @@
 #include "net_tr.h"
 #define NET_PROTO 1
 #ifndef NET_VERSION
-#define NET_VERSION "b139"            // bump with the build: different versions refuse each other (ux0:data/gitsfa/netversion.txt overrides it, tests)
+#define NET_VERSION "b143"            // bump with the build: different versions refuse each other (ux0:data/gitsfa/netversion.txt overrides it, tests)
 #endif
 #define NET_PMAX 1200                // largest datagram we send (PDP MFS 1444, Wi-Fi 1500)
 #define NET_RING 128
@@ -128,8 +128,7 @@ static int vita_user_name(char *out, int n) {
 #ifdef HG_HOST
 	{ const char *e = getenv("HG_USER_NAME"); if (e) snprintf(u, sizeof(u), "%s", e); }
 #else
-	static int au; if (!au) { SceAppUtilInitParam ip; SceAppUtilBootParam bp; memset(&ip, 0, sizeof(ip)); memset(&bp, 0, sizeof(bp)); au = sceAppUtilInit(&ip, &bp) >= 0 ? 1 : -1; }
-	if (au <= 0 || sceAppUtilSystemParamGetString(SCE_SYSTEM_PARAM_ID_USERNAME, (SceChar8 *)u, sizeof(u) < SCE_SYSTEM_PARAM_USERNAME_MAXSIZE ? sizeof(u) : SCE_SYSTEM_PARAM_USERNAME_MAXSIZE) < 0) return 0;
+	if (net_apputil() <= 0 || sceAppUtilSystemParamGetString(SCE_SYSTEM_PARAM_ID_USERNAME, (SceChar8 *)u, sizeof(u) < SCE_SYSTEM_PARAM_USERNAME_MAXSIZE ? sizeof(u) : SCE_SYSTEM_PARAM_USERNAME_MAXSIZE) < 0) return 0;
 #endif
 	int bad = 0, len = 0; char t[20];
 	for (const char *p = u; *p && len < 16; p++) { char ch = *p; if (ch >= 'a' && ch <= 'z') ch -= 32; if ((unsigned char)ch > 126 || (unsigned char)ch < 32) { ch = '?'; bad++; } t[len++] = ch; }

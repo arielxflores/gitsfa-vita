@@ -191,6 +191,23 @@ static unsigned ttm_update(TtmMatch *m, const int *team_in, int n, float dt) {
 // fills the hooks below and calls ttm_begin / ttm_frame / ttm_draw / ttm_hud / ttm_overlay.
 static TtmMap ttm_map; static TtmMatch tm; static int ttm_on;
 static Model ttm_term; static int ttm_term_ok;
+// b140 (the user: "make sure that terminals have proper lighting during terminal conquest"): the device's light. Its colour
+// maps are dark metal (albedo luminance 0.13); the PC lights it far above that - footage (TC Underground Base, 518 s): the
+// device's upper body luminance 115 / 255 (median; lower body 68) beside a wall of 71 and a floor of 74, where b40-b139's
+// tint (light x 1.15 + 0.1) gave it ~25 (the mesh's albedo x the shader's 0.40 + 0.75 n.l x the tint, Underground's terminals
+// at light 0.6-1.8): a near-black box. x 2.8 brings the lit sides to ~55-65 before the material's highlight (tk_term.gvm's
+// per-vertex weights, tools/tank/make_ttm.py), towards the PC's level; the cap keeps a strongly coloured light from blowing out.
+#define TTM_TERM_GAIN 2.8f
+#define TTM_TERM_TMAX 3.0f
+// ... and the light's colour toned down: the PC's device stays steel-blue in Underground's green rooms (footage 518 s: rgb
+// 87 120 145 over an albedo of 31 37 45 - a near-neutral x2.8 / 3.2 / 3.2), where the light probe there is green (0.67 1.04 0.57):
+// the tint is the probe's luminance x the gain, with 30 % of its colour
+#define TTM_TERM_SAT 0.3f
+static void ttm_term_tint(const float *L, float *T) {
+	float y = 0.2126f * L[0] + 0.7152f * L[1] + 0.0722f * L[2];
+	for (int c = 0; c < 3; c++) T[c] = fminf(TTM_TERM_TMAX, (y + TTM_TERM_SAT * (L[c] - y)) * TTM_TERM_GAIN + 0.1f);
+}
+static int ttm_light_logged;   // b140: the terminals' light and tint, once a match (ttm_begin clears it)
 static float ttm_now, ttm_banner_t = 99, ttm_flash_t = 99, ttm_start_t, ttm_notice_t = 99, ttm_ready_t = 99, ttm_sd_t = 99;
 static char ttm_banner[2][96], ttm_notice[48]; static int ttm_banner_col;   // 0 yellow title
 static const char *ttm_music_cur;
@@ -343,6 +360,7 @@ static void ttm_bots(float dt) {
 
 // ---- start / stop
 static int ttm_begin(const char *vdir, const char *stem, int to_win, float match_s) {
+	ttm_light_logged = 0;   // (b140: ttm_draw logs the terminals' light again)
 	char p[128]; ttm_on = 0; if (ttm_map.ok) ttm_free(&ttm_map);
 	snprintf(p, sizeof(p), "%s%s.gttm", vdir, stem); int r = ttm_load(&ttm_map, p); if (r < 0) return r;
 	if (tk_load(vdir) < 0) { ttm_free(&ttm_map); return -10; }
@@ -435,9 +453,15 @@ static unsigned ttm_frame(float dt, V3 eye, V3 dir, int use_held, int call_pr, i
 
 // ---- the terminals in the world: device + floor glow in the holder's colour (white neutral, cyan ours, red theirs);
 // the active one pulses while it is being captured
+// b140: the device's glow in the NIF's own colours (ResGuider.nif: three sets of glow meshes - NiMaterialProperty white 1 1 1,
+// cyan 0.302 0.863 0.914, red 0.784 0.016 0; b40-b139 drew it in the HUD's team colours 0.85 0.9 0.95 / 0.2 0.75 1 / 1 0.22 0.2)
+static void ttm_term_col(int team, float *c) { if (team < 0) { c[0] = 1; c[1] = 1; c[2] = 1; } else if (team == tk_local_team) { c[0] = 0.302f; c[1] = 0.863f; c[2] = 0.914f; } else { c[0] = 0.784f; c[1] = 0.016f; c[2] = 0; } }
 static void ttm_team_col(int team, float *c) { if (team < 0) { c[0] = 0.85f; c[1] = 0.9f; c[2] = 0.95f; } else if (team == tk_local_team) { c[0] = 0.2f; c[1] = 0.75f; c[2] = 1.0f; } else { c[0] = 1.0f; c[1] = 0.22f; c[2] = 0.2f; } }
 static void ttm_draw(const float *VP, const float *fog) {
 	if (!ttm_on || ttm_term_ok <= 0) return;
+	if (!ttm_light_logged) { ttm_light_logged = 1;
+		for (int i = 0; i < ttm_map.n; i++) { const TtmTerm *t = &ttm_map.t[i]; float L[3]; light_at(t->dev[0], t->dev[1], t->dev[2] + 60, L);
+			float T[4]; ttm_term_tint(L, T); logp("ttm: terminal %c light %.2f %.2f %.2f -> tint %.2f %.2f %.2f (gain %.2f, the light's colour x %.2f)\n", t->letter, L[0], L[1], L[2], T[0], T[1], T[2], TTM_TERM_GAIN, TTM_TERM_SAT); } }
 	static MBone one[2]; one[0].q[3] = 1; one[1].q[3] = 1;
 	glDisable(GL_CULL_FACE);
 	for (int i = 0; i < ttm_map.n; i++) {
@@ -445,12 +469,12 @@ static void ttm_draw(const float *VP, const float *fog) {
 		float c = cosf(t->dev[3]), s = sinf(t->dev[3]);
 		float M[16] = { c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, t->dev[0], t->dev[1], t->dev[2], 1 }, MVP[16];
 		for (int col = 0; col < 4; col++) for (int r = 0; r < 4; r++) { float a = 0; for (int q = 0; q < 4; q++) a += VP[q * 4 + r] * M[col * 4 + q]; MVP[col * 4 + r] = a; }
-		float L[3]; light_at(t->dev[0], t->dev[1], t->dev[2] + 60, L); float tint[4] = { fminf(1.4f, L[0] * 1.15f + 0.1f), fminf(1.4f, L[1] * 1.15f + 0.1f), fminf(1.4f, L[2] * 1.15f + 0.1f), 1 };
+		float L[3], tint[4] = { 0, 0, 0, 1 }; light_at(t->dev[0], t->dev[1], t->dev[2] + 60, L); ttm_term_tint(L, tint);
 		const float ld[4] = { 0.3f, -0.6f, 0.75f, 0 };
 		md_mesh0 = 0; md_mesh1 = 2; model_draw(&ttm_term, MVP, one, ld, tint, fog);
 		// glow: the active terminal shows who is pushing (or white), the others their holder; rebooting = dim
 		int team = i == tm.active ? (tm.state == TS_LIVE && tm.moving ? tm.moving_team : -1) : tm.owner[i];
-		float g[4]; ttm_team_col(team, g); float a = i == tm.active ? (tm.state == TS_LIVE ? 0.85f + 0.15f * sinf(ttm_now * 6) : 0.35f) : 0.3f; g[3] = a;
+		float g[4]; ttm_term_col(team, g); float a = i == tm.active ? (tm.state == TS_LIVE ? 0.85f + 0.15f * sinf(ttm_now * 6) : 0.35f) : 0.3f; g[3] = a;
 		const float nofog[4] = { 0, 0, 0, 0 };
 		md_mesh0 = 2; md_mesh1 = 6; model_draw(&ttm_term, MVP, one, ld, g, nofog);
 		md_mesh0 = 0; md_mesh1 = 1 << 30;
@@ -599,10 +623,11 @@ static void ttm_hud(const float *MVP, const float *cam, float now) {
 			ttm_rect(sx - w / 2, sy - 18, sx - w / 2 + 2, sy + 6, c); ttm_rect(sx + w / 2 - 2, sy - 18, sx + w / 2, sy + 6, c);
 			ttm_rect(sx - w / 2, sy - 18, sx - w / 2 + 8, sy - 16.5f, c); ttm_rect(sx + w / 2 - 8, sy + 4.5f, sx + w / 2, sy + 6, c);
 			hud_text(HG.screen, sx, sy, 20, 2, c, HUD_Z4, "CAPTURE POINT"); } }
-	// the Tachikoma call-in gauge (footage: "[E] <hexagon> NN" left of the HP ring; cyan at 100 = TACHIKOMA READY): SELECT + hexagon + %
+	// the Tachikoma call-in gauge (footage: "[E] <hexagon> NN" left of the HP ring; cyan at 100 = TACHIKOMA READY): hexagon + % (b140: no SELECT plate)
 	HUD_TAG("ttm.gauge");
 	if (tm.state != TS_END) { float g = tm.gauge[0], cx = 708, cy = 502, r = 24; int full = tm.ready[0];
-		float sw = hud_text_w("SELECT") * 20 + 18; tk_btn_plate(cx - r - 8 - sw, cy, "SELECT", 20);
+		// (b140, the user: the SELECT plate beside the gauge all match long cluttered the HUD - gone; the call is still taught by the
+		// "TACHIKOMA READY / PRESS SELECT" banner while the Tachikoma is ready, and "SELECT cancel" while placing it)
 		const float fill[4] = { full ? 0.2f : 0.36f, full ? 0.78f : 0.4f, full ? 0.9f : 0.43f, full ? 0.92f : 0.6f }, rim[4] = { 0.85f, 0.9f, 0.92f, 0.95f };
 		for (int e = 0; e < 6; e++) { float a0 = e * 1.0471976f, a1 = a0 + 1.0471976f, v0[2] = { cx + r * cosf(a0), cy + r * sinf(a0) }, v1[2] = { cx + r * cosf(a1), cy + r * sinf(a1) };
 			float q[4][2] = { { cx, cy }, { v0[0], v0[1] }, { v1[0], v1[1] }, { cx, cy } }; ttm_quad((const float (*)[2])q, fill);

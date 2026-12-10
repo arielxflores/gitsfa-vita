@@ -1,0 +1,38 @@
+Ghost in the Shell: First Assault for the PS Vita - 1.2 (build 143)
+=============================================================================
+
+Contents of this folder
+  GITSFA-Vita.vpk                       the game: the same file as out\gitsfa-b143.vpk
+  GITSFA-Vita-DataBuilder-win64.zip     the data builder of build 143 (work\release-b143\): 1.1's package with today's
+                                        tools - the iron sights, the weapon animations' forearms, the KSG-G1's aimed
+                                        shot, the KRIS-SV's sprint (it takes the July and the August 2017 build of the game)
+  github\                               update.sh: puts the 1.2 source (gitsfa-vita-source.tar.gz, no game data) into
+                                        your gitsfa-vita repository, publishes release v1.2 with the VPK and the data
+                                        builder, then (after asking again) answers each issue (replies\N.md) and closes
+                                        the fixed ones (replies\plan.txt: 12, 13 and 14 closed)
+  vitadb\                               submit-vitadb-update.sh and issue.md: the "[UPDATE]" request for VitaDB
+
+Nothing here is public yet. Every script shows what it is about to do and asks before doing it.
+
+Publishing (WSL / Ubuntu)
+  cd /mnt/c/Users/<your Windows user name>/Documents/vita-agent-use/gitsfa-release-1.2/github
+  bash update.sh                   source + release v1.2, then the issue comments
+  cd ../vitadb
+  bash submit-vitadb-update.sh     shows the VitaDB update request and asks before posting it
+
+update.sh works in ~/gitsfa-vita (the copy the 1.1 update used; it gets one from GitHub if that is gone).
+It stops without changing anything if that copy has changes of its own. Running it again skips what is done.
+
+What becomes public
+  - the source of build 143 (engine, data builder, converters, test tools, docs/WIKI_NOTES.md) as one commit made
+    as your GitHub login with GitHub's no-reply address; the screenshots in docs/screenshots stay
+  - release v1.2 ("1.2"): the release notes (release-notes.md), GITSFA-Vita.vpk, GITSFA-Vita-DataBuilder-win64.zip
+    (the same names as before, so the README's "latest release" link gets the new files); v1.0 and v1.1 stay
+  - 3 issue comments in your name (no reporter is named in any of them)
+  Not public: any game data, your libshacccg.suprx, your internet address, room codes.
+
+For players (in the release notes and the README)
+  Make the data again with the 1.2 data builder and copy its gitsfa folder over the old one in ux0:data/
+  (VitaShell: replace the files; config.bin, the settings, stays), then install the VPK. 1.2 starts with older data
+  too, but without the fixes that are in the data (the iron sights, the weapon animations).
+  Everyone in a room needs 1.2.

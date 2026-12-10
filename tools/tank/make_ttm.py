@@ -71,10 +71,19 @@ def terminal():
     t02 = b.texture(png('CBB_Terminal02_D.dds', 256), 256); t01 = b.texture(png('CBB_Terminal01_D.dds', 512), 512)
     tb = b.texture(png('res_base.dds', 256, True), 256, force_alpha=True); t3 = b.texture(png('res_3.dds', 256, True), 256, force_alpha=True)
     ta = b.texture(png('terminal_alpha.dds', 128, True), 128, force_alpha=True); tl = b.texture(png('terminal_g_line.DDS', 128), 128)
+    # b140 (the user: "make sure that terminals have proper lighting during terminal conquest"): the device's colour maps are
+    # dark metal (mean rgb 31,37,45 / 32,36,42); its PC look - light grey panels in the footage - is the material's highlight:
+    # NiSpecularProperty, MaterialPower 10, the gloss maps CBB_Terminal0x_S (vm/matdb.py: no Reflact_Value, no shader map).
+    # The two opaque meshes get the per-vertex highlight weights as the guns and operators have them (vm/gvmlib.py
+    # spec_sample: Gloss(_S) x Specular_Value x 18 / (10 + 2)); b40-b139 drew them with no highlight at all.
+    import gvmlib
+    spd = {t02: SRC + 'CBB_Terminal02_D.dds', t01: SRC + 'CBB_Terminal01_D.dds'}
     for node, tex, blend in (('cacacc', t02, 0), ('Object93', t01, 0), ('Plane14', tb, 2), ('Plane13', t3, 2), ('Plane01', ta, 2), ('Plane02', tl, 2)):
         g = parts[node]; I = g['I']
         if blend: I = np.r_[I, I.reshape(-1, 3)[:, [0, 2, 1]].ravel()]   # two-sided glow
-        b.mesh(g['P'], g['N'], g['UV'], I, 'term', tex, blend)
+        SP = gvmlib.spec_sample(spd[tex], g['UV']) if not blend and tex in spd else None
+        if SP is not None: print('%s: highlight weights mean %.3f (max %.3f), reflection %.3f, %d vertices' % (node, SP[:, 0].mean(), SP[:, 0].max(), SP[:, 1].mean(), len(SP)))
+        b.mesh(g['P'], g['N'], g['UV'], I, 'term', tex, blend, SP=SP)
     b.att = {'screen': (-0.1, -45.0, 120.0), 'top': (-0.1, -4.4, 250.0)}
     sz = b.write(os.path.join(OUT, 'tk_term.gvm'))
     print('tk_term.gvm %d bytes, %d meshes, %d tris' % (sz, len(b.meshes), sum(len(m['I']) // 3 for m in b.meshes)))

@@ -57,7 +57,7 @@ class Line:   # the socket, with a worse line on request
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('role', choices=['join']); ap.add_argument('target')
-    ap.add_argument('--version', default='b139'); ap.add_argument('--name', default='COMPUTER'); ap.add_argument('--seconds', type=float, default=200)
+    ap.add_argument('--version', default='b143'); ap.add_argument('--name', default='COMPUTER'); ap.add_argument('--seconds', type=float, default=200)
     ap.add_argument('--find', type=float, default=12); ap.add_argument('--lag', type=float, default=0); ap.add_argument('--jitter', type=float, default=0)
     ap.add_argument('--loss', type=float, default=0); ap.add_argument('--cut', type=float, default=0); ap.add_argument('--show-address', action='store_true')
     ap.add_argument('--matches', type=int, default=1); ap.add_argument('--bad-from', type=int, default=0)

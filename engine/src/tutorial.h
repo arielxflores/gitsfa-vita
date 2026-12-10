@@ -230,7 +230,7 @@ enum { TR_NONE, TR_NEXT, TR_EXIT };
 static struct {
 	int prog, chain, phase, step, nsteps, page, item_done; const TutStep *st; float t, step_t, phase_t, total_t;
 	int gate_state[8]; float gate_t[8];          // 0 closed, 1 opening, 2 open
-	int grp[TUT_MAXGRP][RG_MAX], ngrp[TUT_MAXGRP], grp_spawned; int act_rg[16]; int kills0, count, cur_grp; float grp_wait;
+	int grp[TUT_MAXGRP][RG_MAX], ngrp[TUT_MAXGRP], grp_spawned; int act_rg[16]; int kills0, count, cur_grp, grp_base; float grp_wait;
 	float succ_t, msg_t, port_t, port2_t, obj_t; const char *msg; const float *msg_col;
 	float sprint_t, ads_t, hold, hack_t, destroy_t; int use_was, knife_ok, laddering; float ladder_t; V3 ladder_from, ladder_to;
 	V3 cp; float cp_yaw; int reset_pending; float reset_t;   // checkpoint
@@ -377,7 +377,7 @@ static void tut_begin(int prog) {
 static int tut_page_of(const TutStep *s) { return s->page; }
 static void tut_step_begin(int s) {
 	const TutProg *P = tut_p(); TU.step = s; TU.st = &P->st[s]; TU.step_t = 0; TU.obj_t = 0; TU.phase = TP_STEP; TU.phase_t = 0;
-	const TutStep *S = TU.st; TU.sprint_t = TU.ads_t = TU.hold = 0; TU.use_was = 0; TU.kills0 = 0; TU.count = 0; TU.cur_grp = -1; TU.grp_wait = 0; TU.stealth_ok = 0;
+	const TutStep *S = TU.st; TU.sprint_t = TU.ads_t = TU.hold = 0; TU.use_was = 0; TU.kills0 = 0; TU.count = 0; TU.cur_grp = -1; TU.grp_base = 0; TU.grp_wait = 0; TU.stealth_ok = 0;
 	TU.page = tut_page_of(S);
 	if (S->face >= 0 || S->voice) tut_radio(S->face, S->who, S->voice, 0);
 	if (S->gate_open_at_start >= 0 && TU.gate_state[S->gate_open_at_start] == 0) { TU.gate_state[S->gate_open_at_start] = 1; TU.gate_t[S->gate_open_at_start] = 0; voice_play("ui_tutorial_gate", 200, 0); }
@@ -581,11 +581,15 @@ static int tut_update(float dt) {
 		if (*TU.autoplay && t > 1) a = 1;
 		if (a) TU.ads_t += dt; if (TU.ads_t > 0.6f) done = 1; break; }
 	case TUS_KILLS: {
-		int n = 0; for (int g = 0; g < TUT_MAXGRP; g++) if (S->groups >> g & 1) n += tut_group_dead(g);
+		// b143 (Discord, 1.1: "the counter moves up when you shoot the first 3 ... then it resets to 0 as the last two load ...
+		// incomplete forever"): the Combat program shows a step's groups one after the other and switches a cleared group off
+		// (RG_OFF), which took its targets out of the count - Hip Firing went 3 of 5, then 0 of 5 and never ended; Precision Firing, the secondary and
+		// the sniper steps likewise. The cleared groups' targets are kept in grp_base.
+		int n = TU.grp_base; for (int g = 0; g < TUT_MAXGRP; g++) if (S->groups >> g & 1) n += tut_group_dead(g);
 		if (n > TU.count && TU.prog == TUT_CYBER) { *TU.intel += 135 * (n - TU.count); if (*TU.intel > 405) *TU.intel = 405; }
 		TU.count = n;
 		if (TU.prog == TUT_COMBAT && TU.cur_grp >= 0 && tut_group_dead(TU.cur_grp) == TU.ngrp[TU.cur_grp]) {   // next group of the step
-			TU.grp_wait += dt; if (TU.grp_wait > 0.8f) { TU.grp_wait = 0; tut_group_off(TU.cur_grp); int g = TU.cur_grp; TU.cur_grp = -1;
+			TU.grp_wait += dt; if (TU.grp_wait > 0.8f) { TU.grp_wait = 0; TU.grp_base += tut_group_dead(TU.cur_grp); tut_group_off(TU.cur_grp); int g = TU.cur_grp; TU.cur_grp = -1;
 				for (int h = g + 1; h < TUT_MAXGRP; h++) if (S->groups >> h & 1) { tut_group_spawn(h); TU.cur_grp = h; break; } }
 		}
 		if (TU.prog == TUT_COMBAT && wsl[WS_GRENADE].ok && wsl[WS_GRENADE].res < 2) wsl[WS_GRENADE].res = 9;   // grenades never run out here

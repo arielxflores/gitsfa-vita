@@ -84,6 +84,7 @@ static const BotWpn BOT_WPN[] = { { "m4a1", 690, 30, 4, 0 }, { "scar", 620, 30, 
 	{ "ksg", 69, 14, 1, 1 }, { "sta12", 69, 15, 1, 1 }, { "uss12", 200, 6, 1, 1 } };
 #define NBOT_WPN ((int)(sizeof(BOT_WPN) / sizeof(BOT_WPN[0])))
 static Model bot_w3[NBOT_WPN]; static int bot_w3_ok[NBOT_WPN]; static const float *bot_w3_mz[NBOT_WPN];
+static unsigned bot_gun_seen, bot_gun_drawn, bot_gun_nomodel, bot_gun_hidden;   // b140: living bots drawn / with a gun in the hand / none for want of a model / put away (main.c logs them)
 static Model bot_w3_knife, bot_w3_gren; static int bot_w3_knife_ok, bot_w3_gren_ok;   // the knife (melee) and the grenade (throws) in the hand
 static Model bot_w3_axe; static int bot_w3_axe_ok;   // b70: the Ghost Assault cyborgs' arm blade (w3_axe.gvm; the knife without it)
 // b71: the enemy team's masks (vm/make_masks.py: mask_m.gvm / mask_f.gvm, the PC's EnemyMask - a black helmet with glowing red
@@ -125,7 +126,7 @@ static void bot_assist_kill(int victim, int killer) {   // slots as bot_assist_h
 static void bot_assist_reset(void) { memset(bot_dmg_t, 0, sizeof(bot_dmg_t)); bot_player_assists = 0; for (int i = 0; i < NBOT_MAX; i++) bots[i].assists = 0; }
 static int (*bot_spawn_pick)(int team);                    // team spawn point (set by the game); NULL: anywhere away from the player
 static void (*bot_on_kill)(int killer, int victim, int head);   // a bot died (killer -1 = the player)
-static int bot_total_shots, bot_total_hits, bot_stuck_respawns;
+static int bot_total_shots, bot_total_hits, bot_stuck_respawns, bot_pshots;   // (b143: bot_pshots = the shots at the player, the test log's "at you")
 static int bot_freeze, bot_no_respawn;                     // round start freeze; rounds without respawns (Demolition)
 static int (*bot_goal)(int i, float *g);                    // the game's objective for bot i (where to walk); 0 = none
 static int (*bot_hold_defuse)(int i);                         // Demolition: 1 = bot i's hold is a defuse (else a plant); NULL: plant
@@ -471,6 +472,14 @@ static float bot_wpn_dmg(const BotWpn *W, float base, float dist) {
 	if (W->kind == 2 && d > 95) d = 95;                                                     // a body shot never kills from full health
 	return d;
 }
+// b143 (Discord, 1.1: "bots are too dumb even on veteran ... I can easily reach 4-0 in elimination"): the BOTS setting (EASY ..
+// VETERAN: menu.h cfg.bot_skill, sent to the room as NL.set.skill) was stored and shown but read by no bot - every level played the
+// same. bot_level (0..3, main.c sets it at each map load) scales how soon a bot opens fire once it sees its target, how well it aims
+// at you (and how fast its aim settles) and its pauses between bursts. NORMAL (1) is the old behaviour exactly (the same random draws).
+static int bot_level = 1;
+static const float BOT_LV_REACT[4] = { 1.5f, 1.0f, 0.7f, 0.45f }, BOT_LV_ACC[4] = { 0.7f, 1.0f, 1.3f, 1.6f },
+                   BOT_LV_RAMP[4] = { 0.8f, 1.0f, 1.4f, 2.0f }, BOT_LV_PAUSE[4] = { 1.3f, 1.0f, 0.8f, 0.6f };
+#define BOT_LV (bot_level & 3)
 static float bot_wpn_acc(const BotWpn *W, float dist) { float p = 0.45f - dist / (W->kind == 2 ? 15000 : 6000); return p < 0.06f ? 0.06f : p; }
 static void bot_fire(Bot *b, const BotTarget *T) {
 	const BotWpn *W = &BOT_WPN[b->wpn];
@@ -497,7 +506,8 @@ static void bot_fire(Bot *b, const BotTarget *T) {
 	}
 	V3 pc = v3(T->pos.x, T->pos.y, T->pos.z + 115); V3 d = vsub(pc, b->muzzle); float dist = sqrtf(vdot(d, d));
 	float spd = sqrtf(T->vel.x * T->vel.x + T->vel.y * T->vel.y);
-	float p = bot_wpn_acc(W, dist); if (spd > 300) p *= 0.6f; p *= fminf(1, 0.3f + b->see_t * 0.3f); if (bot_sk_aim) p *= bot_sk_aim((int)(b - bots));
+	bot_pshots++; float p = bot_wpn_acc(W, dist) * BOT_LV_ACC[BOT_LV]; if (spd > 300) p *= 0.6f; p *= fminf(1, 0.3f + b->see_t * 0.3f * BOT_LV_RAMP[BOT_LV]); if (p > 0.85f) p = 0.85f;
+	if (bot_sk_aim) p *= bot_sk_aim((int)(b - bots));   // (b143: the level - at you only: bot against bot stays even)
 	V3 end = vadd(b->muzzle, vmul(d, 1.6f)); if (bot_sk_block && bot_sk_block((int)(b - bots), b->muzzle, pc, &end)) { if (bot_on_shot) bot_on_shot(b->muzzle, end); return; }
 	if (frand() < p) { b->hits++; bot_total_hits++; bot_dmg_to_player += bot_wpn_dmg(W, 8, dist); bot_dmg_dir = atan2f(b->pl.pos.y - T->pos.y, b->pl.pos.x - T->pos.x); bot_last_hitter = (int)(b - bots); bot_last_icon = -1; bot_assist_hit(0, 1 + bot_last_hitter); end = pc; }
 	else if (dist < 3000 && bot_on_impact) { // a near miss: the bullet hits something around the player
@@ -565,7 +575,7 @@ static int bot_hurt(int i, float dmg, int head, int killer) {
 		return 1;
 	}
 	b->hurts++;
-	if (b->state != BS_ENGAGE && !b->netc) { b->state = BS_ENGAGE; b->see_t = 0; b->react = 0.25f; }
+	if (b->state != BS_ENGAGE && !b->netc) { b->state = BS_ENGAGE; b->see_t = 0; b->react = 0.25f * BOT_LV_REACT[BOT_LV]; }
 	if (b->reload_t <= 0) ca_hit(&b->ca, icon == 41 ? 2 : 0);
 	if (frand() < 0.4f) snd_voice(C->name, "damage_3rd", &b->pl.pos.x);
 	return 0;
@@ -745,7 +755,7 @@ static void bots_update(float dt, const BotTarget *T) {
 				if (b->tgt <= -3) bot_ext_get(-3 - b->tgt, b->team, &xp_, &xa_);
 				tpos = b->tgt >= 0 ? bots[b->tgt].pl.pos : b->tgt <= -3 ? xp_ : T->pos; talive = b->tgt >= 0 || b->tgt <= -3 ? 1 : b->tgt == -1 ? T->alive : 0; tp = vsub(tpos, b->pl.pos); tdist = sqrtf(tp.x * tp.x + tp.y * tp.y);
 				if (b->sees) { b->last_seen = tpos; b->lost_t = 0;
-					if (b->state != BS_ENGAGE) { b->state = BS_ENGAGE; b->see_t = 0; b->react = 0.5f + frand() * 0.4f; b->burst = 0; b->pause_t = 0; b->strafe = frand() < 0.5f ? -1 : 1; b->strafe_t = 0.6f + frand();
+					if (b->state != BS_ENGAGE) { b->state = BS_ENGAGE; b->see_t = 0; b->react = (0.5f + frand() * 0.4f) * BOT_LV_REACT[BOT_LV]; b->burst = 0; b->pause_t = 0; b->strafe = frand() < 0.5f ? -1 : 1; b->strafe_t = 0.6f + frand();
 						if (b->pl.sprinting && b->slide_cd <= 0 && frand() < 0.4f) { b->pl.in_crouch = 1; b->crouch_t = 0; b->slide_cd = 6 + frand() * 4; } } }
 			}
 			if (b->state == BS_ENGAGE) {
@@ -799,7 +809,7 @@ static void bots_update(float dt, const BotTarget *T) {
 						if (b->burst <= 0) b->burst = W->kind == 0 ? 2 + rand() % 4 : W->kind == 1 ? 1 + rand() % 2 : 1;
 						b->shot_cd -= dt;
 						while (b->shot_cd <= 0 && b->burst > 0 && b->mag > 0) { b->shot_cd += iv; b->burst--; bot_fire(b, T); }
-						if (b->burst <= 0) { b->pause_t = W->kind == 0 ? 0.5f + frand() * 0.7f : W->kind == 1 ? 0.3f + frand() * 0.5f : 0.6f + frand() * 0.9f; b->shot_cd = W->kind ? iv : 0; }
+						if (b->burst <= 0) { b->pause_t = (W->kind == 0 ? 0.5f + frand() * 0.7f : W->kind == 1 ? 0.3f + frand() * 0.5f : 0.6f + frand() * 0.9f) * BOT_LV_PAUSE[BOT_LV]; b->shot_cd = W->kind ? iv : 0; }
 						if (b->mag <= 0 && !(bot_no_reserve && bot_no_reserve(i))) { b->reload_t = W->kind == 1 ? ca_reload_shells(&b->ca, 4) : ca_reload(&b->ca, 0); if (b->reload_t <= 0) b->reload_t = 2.5f; if (frand() < 0.3f) snd_voice(C->name, "reload_3rd", &b->pl.pos.x); }   // the reload sounds come from the clip's own events (bot_event)
 					}
 				}
@@ -1057,7 +1067,8 @@ static void bots_draw(const float *VP, const float *fogc, void (*mul)(float *, c
 		if (md_masked) bot_mask_draw(b, MVP, ld, tint, fogc);
 		md_masked = 0; md_emis_k = 1;
 		// the weapon in the right hand (dropped from the hand in the death clips: hidden once the bot is down)
-		{ const Model *hm = bot_hand_model(b); if (hm) chr_draw_rigid(hm, MVP, &b->ca.pose[b->ca.B->grip], ld, tint, fogc); }
+		{ const Model *hm = bot_hand_model(b); if (hm) chr_draw_rigid(hm, MVP, &b->ca.pose[b->ca.B->grip], ld, tint, fogc);
+		  if (b->state != BS_DEAD) { bot_gun_seen++; if (hm) bot_gun_drawn++; else if (b->wpn < 0 || b->wpn >= NBOT_WPN || !bot_w3_ok[b->wpn]) bot_gun_nomodel++; else bot_gun_hidden++; } }   // (b140: the user saw enemies without guns - counted for the log)
 		md_rim = 0;
 		if (ga_ < 1) { glDisable(GL_BLEND); glDepthMask(GL_TRUE); }
 	}

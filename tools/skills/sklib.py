@@ -159,10 +159,12 @@ class Rigid:
         s.tex.append((im.size[0], im.size[1], fmt, mm)); s.texk[key] = len(s.tex) - 1
         if lit: s.emis.add(s.texk[key])
         return s.texk[key]
-    def mesh(s, P, N, UV, I, bone, tex, blend=0):
-        """blend: 0 opaque (alpha-tested by the texture's alpha in the shader's output), 2 additive (drawn in the second pass)"""
+    def mesh(s, P, N, UV, I, bone, tex, blend=0, SP=None):
+        """blend: 0 opaque (alpha-tested by the texture's alpha in the shader's output), 2 additive (drawn in the second pass).
+        SP (b140): the per-vertex highlight / reflection weights (vm/gvmlib.py spec_sample), written in the normal's 4th byte
+        (pack_masks; engine model.h MD_VS_MASK) - None: 0, no highlight (every model before b140)"""
         P = np.asarray(P, float); assert len(P) < 65536, len(P)
-        s.meshes.append(dict(P=P, N=np.asarray(N, float), UV=np.asarray(UV, float), I=np.asarray(I).astype(int), b=s.bone(bone), tex=tex, blend=blend))
+        s.meshes.append(dict(P=P, N=np.asarray(N, float), UV=np.asarray(UV, float), I=np.asarray(I).astype(int), b=s.bone(bone), tex=tex, blend=blend, SP=None if SP is None else np.asarray(SP, float)))
         return len(s.meshes) - 1
     def clip(s, name, frames, loop=1, fps=30.0):
         """frames: list of {bone: (q xyzw, p)} (missing bones = identity)"""
@@ -182,6 +184,7 @@ class Rigid:
                 v = np.zeros(n, dtype=[('p', '<f4', 3), ('n', 'i1', 4), ('uv', '<f4', 2), ('bi', 'u1', 4), ('bw', 'u1', 4)])
                 v['p'] = m['P']; v['n'][:, :3] = np.clip(np.round(m['N'] * 127), -127, 127); v['uv'] = m['UV']
                 v['bi'] = m['b']; v['bw'][:, 0] = 255
+                if m.get('SP') is not None and not m['blend']: import gvmlib; v['n'][:, 3] = gvmlib.pack_masks(m['SP'])   # (b140)
                 f.write(struct.pack('<iiII', m['tex'], m['blend'] | (1 << 16 if m['tex'] in s.emis else 0), n, ni)); f.write(v.tobytes()); f.write(m['I'].astype('<u2').tobytes())   # (b71: + the glow flag)
                 if ni % 2: f.write(b'\0\0')
             for name, loop, fps, frames in clips:

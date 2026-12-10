@@ -1181,11 +1181,14 @@ static int menu_init(const char *dir, hud_mkshader_fn mk) {
 }
 // menu.ghud (front-end + results textures) is only needed outside a match: free it before loading a map,
 // load it again when the match ends (same pack slot, so menu_fe keeps its value)
+// b142 (GitHub #14: the menus lost their text and frames after ~50 shooting-range matches): all three pages go - since b92
+// (the third page, the menu's weapon icons) only two were deleted, so every match kept another 2 MB page until no graphics
+// memory was left for the menu's own
 static void menu_fe_unload(void) {
 	if (menu_fe < 0 || !hud_pack[menu_fe].img) return;
 	HudPack *P = &hud_pack[menu_fe], *keep = HP; HP = P; hud_flush(); HP = keep;
 	menu_fe_close(); if (menu_bg_tex) { glDeleteTextures(1, &menu_bg_tex); menu_bg_tex = 0; menu_bg_name[0] = 0; }
-	glDeleteTextures(2, P->tex); free(P->img); free(P->node); free(P->field); free(P->occ); P->occ = NULL;   // (render b43: hud.h's cell table)
+	glDeleteTextures(3, P->tex); memset(P->tex, 0, sizeof(P->tex)); free(P->img); free(P->node); free(P->field); free(P->occ); P->occ = NULL;   // (render b43: hud.h's cell table)
 	P->img = NULL; P->node = NULL; P->field = NULL; P->nimg = P->nnode = P->nfield = 0; menu_hash[menu_fe].built = 0;
 }
 static int menu_fe_load(void) {

@@ -7,10 +7,12 @@ content offline, with bots, and with other Vitas over ad-hoc, Wi-Fi or the inter
 **The game's data is not here and is not in the download.** You make it on your own PC from your own copy of the PC
 game with the data builder (below). No code of the original game is used: the executable is not opened, patched or run.
 
-This is version **1.1** (build 139): the fixes for what players reported after 1.0, and new options (pick up any gun,
-gyro aim and flick stick, button mapping, your own name, driving your Tachikoma). It has been played on one PS Vita.
-Multiplayer has only been tested with one Vita and a computer playing the second player, so please expect problems there
-and report them. **Coming from 1.0: make your data again** with this release's data builder (see Installing).
+This is version **1.2** (build 143): fixes for what players reported after 1.1 (menus losing their text after many
+matches, ad-hoc rooms not opening, iron sights and weapon animations, Combat Training's target counter, the BOTS
+difficulty setting), on top of 1.1's new options (pick up any gun, gyro
+aim and flick stick, button mapping, your own name, driving your Tachikoma). It has been played on one PS Vita. LAN rooms
+have been played between two Vitas by a player; ad-hoc rooms are not tested between two Vitas yet. **Coming from 1.0 or
+1.1: make your data again** with this release's data builder (see Installing).
 
 ## Screenshots
 
@@ -56,10 +58,11 @@ Taken on a PS Vita (the line at the top left of the match pictures is from the a
 3. Copy the `gitsfa` folder it makes to `ux0:data/` on the Vita (so that `ux0:data/gitsfa/hud.ghud` exists).
 4. Install `GITSFA-Vita.vpk` with VitaShell and start "GITS First Assault".
 
-**Updating from 1.0:** some fixes are in the data (the invisible walls, the SEO MPX's reload, the AK47's sights), so run
-this release's data builder again (it accepts the current Steam download of the game too) and copy its `gitsfa` folder over
-the one in `ux0:data/`, letting VitaShell replace the files (your settings, `config.bin`, stay). Then install the new VPK.
-1.1 also starts with 1.0's data, but without those fixes.
+**Updating from 1.0 or 1.1:** some fixes are in the data (1.2: the iron sights of the F2020, F-MAS G1 and UMP-45S1, the
+AK47's sight, weapon animations; 1.1: the invisible walls, the SEO MPX's reload), so run this release's data builder again
+(it accepts the current Steam download of the game too) and copy its `gitsfa` folder over the one in `ux0:data/`, letting
+VitaShell replace the files (your settings, `config.bin`, stay). Then install the new VPK. 1.2 also starts with older data,
+but without those fixes.
 
 If the Vita shows an error when installing or starting after a long session, restart the Vita and try again.
 

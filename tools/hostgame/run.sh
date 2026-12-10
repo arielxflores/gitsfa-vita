@@ -13,6 +13,9 @@ nice -n "${HG_NICE:-15}" bash "$H/build.sh" "$MODE"   # (long jobs at nice 15: t
 rm -rf "$O"; mkdir -p "$O"; touch "$O/autoplay"; [ -n "$START" ] && echo "$START" > "$O/tourstart.txt"; [ -n "${TOURCHR:-}" ] && echo "$TOURCHR" > "$O/tourchr.txt"   # (b76: TOURCHR=0 Batou on every map)
 for s_ in ${HG_SWITCHES:-}; do touch "$O/$s_"; done   # (b80: test switch files, e.g. HG_SWITCHES="skinview decapdemo")
 [ -n "${TUTPROG:-}" ] && echo "$TUTPROG" > "$O/tutprog.txt"   # (b131: TUTPROG=2 goes straight to Combat Training)
+[ -n "${QUITLOOP:-}" ] && echo "$QUITLOOP" > "$O/quitloop.txt"
+[ -n "${BOTLEVEL:-}" ] && echo "$BOTLEVEL" > "$O/botlevel.txt"   # (b143: BOTLEVEL=0..3 - EASY .. VETERAN bots in every match of the run)
+[ -n "${VIEWWPN:-}" ] && echo "$VIEWWPN" > "$O/viewwpn.txt"   # (b142: VIEWWPN="mm200 mateba" - the loadout every map of the tour starts with)   # (b142, GitHub #14: QUITLOOP=20 shooting-range matches left from the pause menu)
 cd "$O"
 export HG_OUT="$O" HG_MAX_FRAMES="$MAXF"
 export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0:halt_on_error=0:detect_stack_use_after_return=1}" UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1}"

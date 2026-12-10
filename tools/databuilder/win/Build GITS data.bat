@@ -64,6 +64,7 @@ if errorlevel 1 (
 echo.
 echo Done. Copy the "gitsfa" folder in this folder to ux0:data/ on your Vita (so that you have
 echo ux0:data/gitsfa/hud.ghud and the other files), install the game's VPK, and start it.
-echo The "work" folder can be deleted now.
+echo Only the "gitsfa" folder goes on the Vita (about 860 MB). The "work" folder next to it (several GB:
+echo the unpacked PC game) is not needed on the Vita and can be deleted now.
 explorer "%~dp0."
 pause

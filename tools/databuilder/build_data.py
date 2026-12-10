@@ -477,6 +477,8 @@ def main():
     if R.skipped_optional: log('  left out (the game works without): ' + ', '.join(R.steps[x].title for x in R.skipped_optional))
     log('%s: %d files, %.0f MB, in %.0f min. Copy the folder "%s" to ux0:data/ on the Vita.' % ('Done' if good else 'Finished with problems', len(man),
         sum(os.path.getsize(os.path.join(out, n)) for n in man) / 1e6, (time.time() - t0) / 60, out))
+    # b143 (Discord: "is the new data supposed to be 5 GB? the old was about 800 MB"): only that folder goes on the Vita
+    log('Only that folder goes on the Vita. The work folder "%s" (the unpacked PC game, several GB) stays on the PC: delete it when you are done.' % a.work)
     return 0 if good else 1
 
 if __name__ == '__main__':

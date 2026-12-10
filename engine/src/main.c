@@ -1833,7 +1833,7 @@ static void tkg_feed(const char *killer, int kside, const char *victim, int vsid
 	int w = feed_wicon; if (icon > 0) feed_wicon = icon; feed_add(feed, &nfeed, killer && *killer ? killer : "THINK TANK", kside, victim, vside); feed_wicon = w; }
 static void tkg_points(int a, const char *text, int pts) { if (a != 0 || !SKB.pl) return; *SKB.notify = text; *SKB.notify_t = 0; *SKB.notify_pts = pts; *SKB.intel += pts; *SKB.kill_marker = 0.4f; }
 static int tkg_vis(const Model *M, const float *VP, const float *Mw, const MBone *P, const float *col, int look) {   // vision.h's looks for the tanks
-	if (!vis_ok) return 0; const float cam[3] = { lis_pos.x, lis_pos.y, lis_pos.z }; vis_model(M, NULL, VP, Mw, P, cam, col, look ? VIS_XRAY_LINE : VIS_HOLO); return 1; }
+	if (!vis_ok) return 0; const float cam[3] = { lis_pos.x, lis_pos.y, lis_pos.z }; vis_model(M, NULL, VP, Mw, P, cam, col, look ? VIS_XRAY_RING : VIS_HOLO); return 1; }   // (b140: the ring alone, thinktank.h's ally outline)
 // b129: the special maneuver prompt (player.h smf_prompt; the PC footage shows one over every authored vault, leap and climb):
 // the move stick + the jump button (remapped glyph when the buttons are moved, vita_prompt.h) on a dark plate, a small arrow
 // down to the spot; hidden when a wall is between the eye and the spot. 24 px (Legibility rule); fades in and out in 0.15 s.
@@ -1984,7 +1984,7 @@ int main() {
 	// test runs (the autoplay switch file) also time the card on the writer thread (alog_card_probe, alog_probe_end)
 	{ SceIoStat ds; if (sceIoGetstat("ux0:data/gitsfa", &ds) < 0) sceIoMkdir("ux0:data/gitsfa", 0777);
 	  alog_probe = sceIoGetstat(VDIR "autoplay", &ds) >= 0; g_log = alog_open(LOG_PATH, 1) == 0; }   // render (b35): async log (alog.h)
-	logp("GITS:FA Vita build 139\n");
+	logp("GITS:FA Vita build 143\n");
 	logp("jobs: %d worker threads, each on any of cores %s (b61)\n", jobs_nworkers(), jobs_core3 ? "1-3" : "1-2");
 	{ SceIoStat fs; wvm_fp_off = sceIoGetstat(VDIR "nofp", &fs) >= 0; }   // b60: test switch: the full first-person meshes always (weapon.h)
 	{ SceIoStat fs; w_texcap = sceIoGetstat(VDIR "tex256", &fs) >= 0 ? 256 : 0;   // b61: test switch tex256 (the maps' textures as before: 256 px)
@@ -2033,6 +2033,11 @@ int main() {
 	int tourknife = 0; { FILE *xf = fopen(VDIR "tourknife", "rb"); if (xf) { fclose(xf); tourknife = 1; logp("tourknife: the tour keeps the knife on every map (b118 test switch)\n"); } }
 	int exectest = 0; float xt_t = 0; int xt_n = 0; { FILE *xf = fopen(VDIR "exectest", "rb"); exectest = autoplay && xf; if (xf) { fclose(xf); logp("exectest: on\n"); } }
 	int spawntest = 0; { FILE *sf_ = fopen(VDIR "spawntest", "rb"); spawntest = sf_ != NULL; if (sf_) { fclose(sf_); logp("spawntest: on (b128)\n"); } }   // b128 test switch (see below)
+	// b142 test switch quitloop.txt = N (with autoplay; GitHub #14: the menus lost their text after ~50 shooting-range matches
+	// left from the pause menu): N times, as a player trying guns - from the lobby the shooting range with the next gun of the
+	// table (an operator of its class), quit from the pause menu 6 s in, OK through the results, back to the lobby; the memory
+	// lines each time (host: a leak-tracker snapshot ql_<i> at each start, tools/hostgame/leakdiff.py)
+	int ql_n = 0, ql_i = 0, ql_w = -1, ql_s = -1; float ql_t = 0; { FILE *qf = fopen(VDIR "quitloop.txt", "rb"); if (qf) { if (fscanf(qf, "%d", &ql_n) != 1 || !autoplay) ql_n = 0; fclose(qf); if (ql_n) logp("quitloop: %d shooting-range matches left from the pause menu (b142 test switch)\n", ql_n); } }
 	// b71 test switch skinview (with autoplay, not Ghost Assault): every 2.5 s three bots (in turn) stand 2.6-3.4 m in front of
 	// the player facing it: the enemy masks, the glow maps and the match's skins up close in the screenshots
 	int wroom_test = 0; { FILE *wf = fopen(VDIR "waitroom", "rb"); wroom_test = autoplay && wf; if (wf) { fclose(wf); logp("waitroom: on (b84: the waiting room before every map of the test run)\n"); } }
@@ -2075,6 +2080,8 @@ int main() {
 	int tour_start = 0;   // test runs: ux0:data/gitsfa/tourstart.txt = the tour step to start at (screenshots of one map)
 	int tour_chr = -1;    // b76 test runs: ux0:data/gitsfa/tourchr.txt = the operator for every map (0 Batou: the arm launcher in the shooting range)
 	if (autoplay) { FILE *tf = fopen(VDIR "tourchr.txt", "rb"); if (tf) { int v = -1; if (fscanf(tf, "%d", &v) == 1 && v >= 0 && v < 12) tour_chr = v; fclose(tf); } }
+	int ap_botlevel = -1;   // b143 test runs: ux0:data/gitsfa/botlevel.txt = 0..3, EASY .. VETERAN bots on every map of the tour and in every match
+	if (autoplay) { FILE *bf = fopen(VDIR "botlevel.txt", "rb"); if (bf) { if (fscanf(bf, "%d", &ap_botlevel) != 1 || ap_botlevel < 0) ap_botlevel = -1; fclose(bf); } if (ap_botlevel >= 0) { bot_level = ap_botlevel & 3; logp("autoplay: bots %s on every map (botlevel.txt)\n", MENU_SKILL[bot_level]); } }
 	if (autoplay) { FILE *tf = fopen(VDIR "tourstart.txt", "rb"); if (tf) { int v = 0; if (fscanf(tf, "%d", &v) == 1 && v > 0 && v < (int)(sizeof(TOUR) / sizeof(TOUR[0]))) tour_start = v; fclose(tf); } if (tour_start) cur_map = TOUR[tour_start]; }
 	if (!autoplay) { FILE *lf = fopen(VDIR "lastmap.txt", "rb"); if (lf) { int v = -1; if (fscanf(lf, "%d", &v) == 1 && v >= 0 && v < NMAPS) cur_map = v; fclose(lf); } }
 	glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glEnable(GL_CULL_FACE); glCullFace(GL_BACK); glFrontFace(GL_CCW);
@@ -2203,7 +2210,7 @@ int main() {
 	AutoWalk aw; memset(&aw, 0, sizeof(aw)); aw_reset(&aw);
 	// per-map numbers for the tour log
 	float map_t = 0, m_fsum = 0, m_fmin = 1e9f, m_dist = 0, m_load = load_s, m_bots_ms = 0; int m_fcount = 0, m_falls = 0;
-	int m_kills0 = 0, m_shots0 = 0, m_hits0 = 0, m_pd0 = 0, m_sr0 = 0, m_bots_n = 0; long m_drawn = 0, m_dframes = 0;
+	int m_kills0 = 0, m_shots0 = 0, m_pshots0 = 0, m_hits0 = 0, m_pd0 = 0, m_sr0 = 0, m_bots_n = 0; long m_drawn = 0, m_dframes = 0;
 	int want_map = -1, tex_rechecked = 0; float last_fps = 0, vm_lit[3] = { 1, 1, 1 };
 	if (autoplay) logp("autoplay: touring all %d maps, %.0f s each (%.0f s third-person camera, then first person)\n", NMAPS, TOUR_MAP_T, TOUR_SPECT);
 	float ground_time = 0, total_time = 0;
@@ -2264,7 +2271,9 @@ int main() {
 			net_frame(dt);   // net: the session (discovery, the room) runs under the menus
 			if (autoplay) {   // scripted tour of the menus for the test run (menu_fe.h MENU_TOUR: buttons and taps), then the map tour
 				mp = mh = 0;
-				if (phase == PH_FRONT) { int ap_dn = 0; mp = mh = menu_fe_autoplay(fe_t, &ap_dn);
+				if (phase == PH_FRONT && ql_n) {}   // (b142 quitloop: below, after the lobby's update)
+				else if (phase == PH_RESULTS && ql_n) { static float qrt; if ((qrt += dt) > 1) { qrt = 0; mp = MB_OK; } }   // (OK through the line-up, TOP OPERATIVE and the tabs)
+				else if (phase == PH_FRONT) { int ap_dn = 0; mp = mh = menu_fe_autoplay(fe_t, &ap_dn);
 					if (ap_dn) { menu_config_default(&cfg); opmask_apply(); cfg_apply(); phase = PH_MATCH; music_stop(400); menu_fe_unload(); chr_hi_free(); wpn_insp_free(); logp("autoplay: menu tour done (%.0f s)\n", fe_t); map_audio_pending = 1; elim_match_setup(MAPS[cur_map].stem, !strcmp(MAPS[cur_map].stem, "urban"), 1, bots_ok);   /* the test run plays Elimination on Urban */ { char gp[96]; sprintf(gp, VDIR "%s.glut", MAPS[cur_map].stem); grade_load(gp); } tl = t0 = sceKernelGetProcessTimeWide(); frames = 0; map_t = 0; if (tour_start || world_lite) want_map = cur_map; continue; } }   /* perf (b45): world_lite: the start-up loaded no world */   // b43: a tour started mid-way (tourstart.txt) reloads its first map through the full setup, so Demolition / Terminal Conquest maps start in their mode (QA b42)
 				else { static float rt; rt += dt; if ((rt > 6 && rt - dt <= 6) || (rt > 11 && rt - dt <= 11) || (rt > 15 && rt - dt <= 15)) mp = rt < 7 ? MB_OK : MB_R;
 					if (rt > (mrs_test_hold ? 32 : 19)) { log_mem(); logp("autoplay finished\n"); break; } }   // (b108, restest: line-up 13 s, TOP OPERATIVE 13 s, the tabs)
@@ -2278,6 +2287,18 @@ int main() {
 			if (phase == PH_FRONT) {
 				mfe_name_on = 1;   // b127: the NAME row can open the keyboard (the front end swaps for system dialogs)
 				int fe_scr0 = MFE.screen, r = menu_fe_update(&cfg, mp, mh, dt);
+				if (ql_n) { if (MFE.screen == FE_TITLE) menu_fe_open(FE_LOBBY);   // b142 test switch quitloop.txt (above)
+					if ((ql_t += dt) > 2.5f) { ql_t = 0;
+						if (ql_i >= ql_n) { log_mem(); logp("quitloop: done, %d matches\n", ql_i); break; }
+						for (int k = 1; k <= MENU_NWPN; k++) { int w = (ql_w + k + MENU_NWPN) % MENU_NWPN; if (MENU_WPN[w].slot == 0) { ql_w = w; break; } }
+						for (int k = 1; k <= MENU_NWPN; k++) { int w = (ql_s + k + MENU_NWPN) % MENU_NWPN; if (MENU_WPN[w].slot == 1) { ql_s = w; break; } }
+						for (int q = 0; q < 12; q++) if (menu_wpn_class_ok(q, ql_w)) { cfg.chr = (q + 3 * (ql_i & 1)) % 12; if (!menu_wpn_class_ok(cfg.chr, ql_w)) cfg.chr = q; break; }
+						cfg.primary = ql_w; cfg.secondary = ql_s; cfg.mode = MODE_TDM; cfg.map = MENU_MAP_SHOOTING; cfg.team_size = 1; cfg.time_limit = 0; cfg.tut = 0;
+						log_mem(); logp("quitloop: match %d of %d\n", ql_i + 1, ql_n);
+#ifdef HG_HOST
+						{ char sl[16]; snprintf(sl, sizeof(sl), "ql_%02d", ql_i); hg_snapshot(sl); }
+#endif
+						r = FE_START; } }
 				if (r == FE_QUIT) { logp("quit: EXIT GAME\n"); cfg_save(); break; }   // b39: quit lines (QA: the emulator keeps its window after the game exits)
 				if (r == FE_APPLY) { cfg_check(&cfg); cfg_apply(); cfg_save(); }
 				if (r == FE_START) { cfg_check(&cfg); if (!netauto) cfg_save(); start = 1; rh_sb_type = MFE.screen == FE_NETROOM ? (NL.kind == 2 ? "INTERNET MATCH" : NL.kind ? "LAN MATCH" : "AD-HOC MATCH") : MFE.screen == FE_CUSTOM ? "CUSTOM MATCH" : cfg.map == MENU_MAP_SHOOTING ? "SHOOTING RANGE" : "BOT MATCH"; }   // perf (b38): the scoreboard header (hud_round.h)
@@ -2321,6 +2342,8 @@ int main() {
 				int ts = cfg.team_size < 1 ? 1 : cfg.team_size > 4 ? 4 : cfg.team_size; n_allies = ts - 1; if (bots_ok) bots_set_count(ts * 2 - 1);
 				score_limit = cfg.mode == MODE_TDM ? cfg.score_limit : 0; match_len = cfg.time_limit > 0 ? cfg.time_limit * 60 : 0;
 				logp("match: %s on %s, operator %s, %s + %s, %d v %d, score limit %d, %d min\n", MENU_MODE_NAME[cfg.mode], MAPS[cfg.map].stem, MENU_CHR[cfg.chr].name, MENU_WPN[cfg.primary].name, MENU_WPN[cfg.secondary].name, ts, ts, score_limit, match_len / 60);
+				if (autoplay && ap_botlevel >= 0) cfg.bot_skill = ap_botlevel & 3;   // b143 test switch botlevel.txt = 0..3
+				bot_level = cfg.bot_skill & 3; logp("bots: %s (b143: react x%.2f, aim at you x%.2f, settling x%.2f, pauses x%.2f)\n", MENU_SKILL[bot_level], BOT_LV_REACT[bot_level], BOT_LV_ACC[bot_level], BOT_LV_RAMP[bot_level], BOT_LV_PAUSE[bot_level]);
 				if (music_cur_ev != ev_find("bgm/ready_room")) menu_music("bgm/ready_room", 300);   // b59: (the waiting room may have started it)
 				phase = PH_MATCH; want_map = cfg.map;
 			}
@@ -2409,7 +2432,7 @@ int main() {
 				wr_sp = pl.pos; wr_yaw = pl.yaw; }
 			tex_rechecked = 0; light_at(pl.pos.x, pl.pos.y, pl.pos.z + 20, vm_lit);
 			map_t = 0; m_fsum = 0; m_fmin = 1e9f; m_fcount = 0; m_dist = 0; aw.reached = aw.stuck = aw.moved = 0; m_falls = 0; m_bots_ms = 0; m_bots_n = 0; m_drawn = m_dframes = 0;
-			m_kills0 = kills; m_shots0 = bot_total_shots; m_hits0 = bot_total_hits; m_pd0 = pdeaths; m_sr0 = bot_stuck_respawns;
+			m_kills0 = kills; m_shots0 = bot_total_shots; m_pshots0 = bot_pshots; m_hits0 = bot_total_hits; m_pd0 = pdeaths; m_sr0 = bot_stuck_respawns;
 			if (cfg.tut > 0) tut_begin(cfg.tut);   // a training program on this map (tutorial.h)
 			tl = t0 = sceKernelGetProcessTimeWide(); frames = 0;
 			LDP_PUSH(LDP_FRAME);   // perf (b45): the first frame of play ends the account (after its swap, below)
@@ -2601,10 +2624,11 @@ int main() {
 			if (tuttank_test && !ap_finish && cfg.tut <= 0 && !tut_on() && TU.tour_k < tuttank_test - 1 && map_t > 3) {   // b86 test switch: the Think Tank program at once (b131: tutprog.txt, any program)
 				TU.tour_k = tuttank_test - 1; TU.intro_done = 1; TU.tour_budget = tuttank_test == TUT_TANK ? 150 : 150 * (TUT_TANK - tuttank_test + 1); TU.tour_spent = 0; tour_i = NMAPS - 1;
 				if (tut_tour_next(&cfg, &want_map)) logp("tuttank: straight to training program %d\n", tuttank_test); }
+			if (ql_n && map_t > 6 && match_t > 0 && match_over_t <= 0) { ql_i++; ap_finish = 1; end_result = score_l > score_r ? 0 : score_l < score_r ? 1 : 2; match_over_t = 0.01f; match_t = 0; logp("  quit the match from the pause menu\n"); }   // b142 test switch quitloop.txt (as PAUSE_QUIT)
 			if (autoplay && !ap_finish && !viewat_on && !(tkdrive_test && tk_drv >= 0) && (map_t >= TOUR_MAP_T + elim_tour_extra() + (ttm_on ? 35 : 0) || now / 1e6f > TOUR_MAX || (restest && map_t > 6)) && (restest || !tut_tour_busy(map_t))) {   // (Terminal Conquest: 35 s more to see captures and a call-in)
-				logp("TOUR %2d/%d %-14s load %.1f s, %ld tris, %d meshes, %d tex, %d spawns, nav %d | fps avg %.1f worst %.1f, %.0f meshes drawn, bots %.2f ms | walked %.0f m, reached %d, stuck %d, moved %d, fell %d | kills %d, bot shots %d hits %d, player deaths %d, bot stuck respawns %d\n",
+				logp("TOUR %2d/%d %-14s load %.1f s, %ld tris, %d meshes, %d tex, %d spawns, nav %d | fps avg %.1f worst %.1f, %.0f meshes drawn, bots %.2f ms | walked %.0f m, reached %d, stuck %d, moved %d, fell %d | kills %d, bot shots %d (%d at you) hits %d, player deaths %d, bot stuck respawns %d\n",
 					tour_i + 1, NMAPS, MAPS[cur_map].stem, m_load, world_tris, world_nmesh, world_ntex, nspawn, nnav, m_fcount ? m_fsum / m_fcount : 0, m_fcount ? m_fmin : 0, m_dframes ? (float)m_drawn / m_dframes : 0, m_bots_n ? m_bots_ms / m_bots_n : 0,
-					m_dist, aw.reached, aw.stuck, aw.moved, m_falls, kills - m_kills0, bot_total_shots - m_shots0, bot_total_hits - m_hits0, pdeaths - m_pd0, bot_stuck_respawns - m_sr0);
+					m_dist, aw.reached, aw.stuck, aw.moved, m_falls, kills - m_kills0, bot_total_shots - m_shots0, bot_pshots - m_pshots0, bot_total_hits - m_hits0, pdeaths - m_pd0, bot_stuck_respawns - m_sr0);
 				if (!restest && tour_i + 1 < NMAPS && now / 1e6f <= TOUR_MAX) want_map = TOUR[++tour_i];
 				else if (!restest && tut_tour_next(&cfg, &want_map)) {}   // then each training program (tutorial.h)
 				else {
@@ -2895,7 +2919,11 @@ int main() {
 							} else misses++;
 						}
 						net_client_shot(eye, W->def);   // net: the shot's rays, judged on the host
-						if (D->kind == WK_BOLT && W->c[CL_BOLT] >= 0) { WP.bolt_pending = 1; WP.bolt_t = fmaxf(0.2f, W->len[CL_FIRE] - 0.15f); }
+						if (D->kind == WK_BOLT && W->c[CL_BOLT] >= 0) { WP.bolt_pending = 1; WP.bolt_t = fmaxf(0.2f, W->len[CL_FIRE] - 0.15f);
+							// b142 (GitHub #13: "M99D, after shooting and being able to scope in, has a slight delay before being able to
+							// shoot"): the next shot is ready when the bolt is worked - the M99D / MM200 / CM2010 / SEBURO SR's 22.5 rpm
+							// (read off the armory's bars) left 0.2-0.8 s more after their bolt clip had ended (the L118's rate is its clip's)
+							fire_cd = fminf(fire_cd, WP.bolt_t + W->len[CL_BOLT]); }
 						if (D->kind == WK_PUMP && wsnd_play(D->sh, CL_FIRE, W->len[CL_FIRE]) < 0) snd_wev(D->sh, "shot_reload", 0.38f);   // (b107: the pump where the fire clip has it - the KSG's at once, the 870's and the STA-12's 0.3 s in)
 						if (shots % 2 == 0 || D->kind != WK_AUTO) snd_wshell(D->sh, floor_mat, 0.35f + (rand() % 20) / 100.f);
 						kick = 1; float rk = D->recoil * (1 - 0.57f * ads); recoil += rk; pitch += rk; pl.yaw += ((rand() % 200) - 100) * 0.00004f * (D->kind == WK_AUTO ? 1 : 2.5f);   // footage: 0.0064 rad hip, 0.0026 aimed
@@ -3559,7 +3587,7 @@ int main() {
 				vmfp_frames = vmfp_light = 0; vmfp_idx = 0;
 				skin_log(logp, frames);   // chars b35: skinning cost (skin.h) and paths
 				if (oc_on) logp("  occlusion: picture %.2f ms (worst %.2f), range %.0f m%s\n", oc_avg_us / 1000.f, oc_worst_us / 1000.f, oc_far / 100, oc_gave_up ? ", off for now (over budget): tries again in a few seconds" : oc_ready ? "" : " (not drawn this frame)");   // b60 (occl.h)
-				if (bots_ok) { logp("  bots drawn: %.2f ms/frame (skinning %.2f ms), %d vertices skinned/frame; animated: %.2f ms/frame\n", bots_draw_us / 1000.f / (frames ? frames : 1), chr_skin_us / 1000.f / (frames ? frames : 1), skin_verts / (frames ? frames : 1), bot_anim_us / 1000.f / (frames ? frames : 1)); bot_anim_us = 0; chr_skin_us = 0; m_bots_ms += bots_draw_us / 1000.f / (frames ? frames : 1); m_bots_n++; bots_draw_us = 0; skin_verts = 0;
+				if (bots_ok) { logp("  bots drawn: %.2f ms/frame (skinning %.2f ms), %d vertices skinned/frame; animated: %.2f ms/frame; guns in hand %u of %u living bots drawn (%u without a model, %u put away)\n", bots_draw_us / 1000.f / (frames ? frames : 1), chr_skin_us / 1000.f / (frames ? frames : 1), skin_verts / (frames ? frames : 1), bot_anim_us / 1000.f / (frames ? frames : 1), bot_gun_drawn, bot_gun_seen, bot_gun_nomodel, bot_gun_hidden); bot_gun_drawn = bot_gun_seen = bot_gun_nomodel = bot_gun_hidden = 0; bot_anim_us = 0; chr_skin_us = 0; m_bots_ms += bots_draw_us / 1000.f / (frames ? frames : 1); m_bots_n++; bots_draw_us = 0; skin_verts = 0;
 					logp("  player hp %.0f kills %d deaths %d | sound %s %.2f, mix %d us | bots:", php, kills, pdeaths, snd_indoor_now ? "indoor" : "outdoor", (double)snd_indoor, audio_mix_us);   // (b107: the indoor probe, as the fire sounds use it)
 					for (int i = 0; i < nbot; i++) { Bot *b = &bots[i]; const Model *M = &chrt[b->ct].m; logp(" %d:%s %s %.0f %s%s%s (%.0f %.0f)", i, chrt[b->ct].name, bot_state_name[b->state], b->hp > 0 ? b->hp : 0, bot_anim_name(b), "", "", b->pl.pos.x, b->pl.pos.y); (void)M; }
 					logp("\n"); }

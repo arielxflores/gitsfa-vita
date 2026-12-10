@@ -1818,6 +1818,108 @@ named here.
   had swap waits of 22-23 ms: GPU-bound frames, CPU 10-11 ms). Released as 1.1 with this; the first growth of a run is open
   (next: time glCompressedTexImage2D and the transfer wait apart; a dummy growth at map load).
 
+## b140 (2026-12-08): the terminals lit as on the PC, no SELECT plate on the HUD, guns in hand counted
+- The user (after playing 1.1): "make sure that terminals have proper lighting during terminal conquest", "remove the select
+  prompt from being on screen in the middle of a game", enemies "seemed ... missing guns", the Tachikomas against the footage.
+- SELECT: ttm.h drew a SELECT plate beside the Tachikoma gauge all Terminal Conquest match long - gone. The call is still taught
+  by the "TACHIKOMA READY / PRESS SELECT" banner (4.5 s of every 12 while ready) and "SELECT cancel" while placing.
+- Terminals, measured (the user's footage, TC Underground Base 518 s: the device's upper body luminance median 115 / 255, rgb
+  87 120 145; lower 68; the wall behind 71, the floor 74; TC District Ruins: light grey too) against the port's numbers: the
+  device's colour maps are dark metal (CBB_Terminal01_D / 02_D mean rgb 31 37 45 / 32 36 42, luminance 0.13); its NIF material
+  (ResGuider.nif): ambient = diffuse = 1, specular 0.78-0.88, power 10, NiSpecularProperty, gloss maps CBB_Terminal0x_S, no
+  Reflact_Value. b40-b139: diffuse only (no highlight weights: sklib.Rigid wrote none) x the light probe x 1.15 + 0.1 - the
+  mesh's albedo x the shader's 0.40 + 0.75 n.l x the tint gives ~25 / 255 at Underground's terminals (probe 0.6-1.8): near black.
+  Now: (1) tk_term.gvm carries the material's per-vertex highlight weights (tools/tank/make_ttm.py -> vm/gvmlib.py
+  spec_sample, written by sklib.Rigid's new SP; mean 0.41, only the mask byte of the 6469 body vertices differs); (2) ttm.h
+  ttm_term_tint: the probe's luminance x 2.8 with 30 % of its colour (Underground's probe is green, 0.67 1.04 0.57; the PC's
+  device stays steel-blue: a near-neutral x2.8-3.2 over its albedo), + 0.1, at most 3: tints 2.3-3.0 there - the lit sides
+  ~55-65 before the highlight; (3) the glow in the NIF's own colours (white 1 1 1, cyan 0.302 0.863 0.914, red 0.784 0.016 0;
+  were the HUD's 0.85 0.9 0.95 / 0.2 0.75 1 / 1 0.22 0.2). Logged once a match: "ttm: terminal B light ... -> tint ...".
+  known_good.sha256: tk_term.gvm 3299c349... (GLZ1-packed; the unpacked file is the old one but for the mask bytes).
+- Enemy guns: the host tour draws a gun in every living bot's hand ("guns in hand 120 of 120 living bots drawn"); main.c's
+  perf block now logs that count (with "without a model" / "put away") on the Vita too.
+
+## b141 (2026-12-08): the ally Think Tank's outline only where it is hidden
+- The user: "the tachikoma were heavily outlined from what i played, they don't seem so outlined in the game footage".
+- thinktank.h draws the player's own team's tank once more with vision.h's teammate x-ray (VIS_XRAY_LINE: the body where it fails
+  a GREATER depth test, with an inner fresnel fill in teal x 0.25, then a ring around it; the surfaces pulled 15 cm toward the
+  eye so that the visible ones fail). An operator is ~25 cm deep; the tank is metres deep: in plain view every back face of it
+  lay behind its own front and passed, so the whole tank and every edge inside its silhouette glowed teal all match long.
+- VIS_XRAY_RING (main.c tkg_vis, the only look-1 caller): no inner fill and a 3 m pull for both passes - the line shows only
+  where something at least 3 m in front of the tank hides it (a wall it is behind, not its own legs). The operators' x-ray
+  (vis_xray_line with VIS_PULL) is unchanged. Host: ASan 6000 frames from Underground (TC, the player's tank deployed): 0 findings.
+
+## b142 (2026-12-08): GitHub #12, #13, #14
+- #14 (UI BUG, v1.1: the menus showed no text or panels after ~50 shooting-range matches, each with another gun and quit
+  from the pause menu): menu.h menu_fe_unload deleted two of menu.ghud's textures; since b92 the pack has a third page (the
+  weapon icons, 1024x512 RGBA, 2 MB), so every match kept one more until graphics memory ran out (the report's log: "ram"
+  free 54 -> 12 MB over the session, then the heap grew 2-3 MB a match). All three are deleted now. Test switch
+  quitloop.txt = N (with autoplay; host: QUITLOOP=N run.sh): N shooting-range matches from the lobby, each with the next
+  gun of the table, quit 6 s in as PAUSE_QUIT does, OK through the results; host leak-tracker snapshots ql_<i>
+  (leakdiff.py). Leaks build, 14 matches: +10 textures / +20 MB from hud_load (menu_fe_load) between matches 3 and 13;
+  after the fix the heap is level from match 4 (200-202 MB on the host), the textures' count unchanged.
+- #12 (AD-HOC UNAVAILABLE "Ad-hoc connection failed (-2146433535)" = 0x80100601 SCE_APPUTIL_ERROR_NOT_INITIALIZED): the
+  NetCheck dialog in PSP_ADHOC_CONN mode needs SceAppUtil, which only vita_user_name started - on a first start (default
+  name); once config.bin held a name, never. net_tr.h net_apputil() starts it once (BUSY counts as started), before the
+  dialog and for the user name. (LAN between a PCH-1000 and a PCH-2000 works on 1.1, the reporter says.)
+- #13 (the reporter's videos, v1.1):
+  - Iron sights (vm/ads_check.py: the aimed idle's first frame with the ADS offset and the aimed viewmodel fovy, the gun's
+    meshes only, the middle enlarged, for all 26 iron-sight guns): F2020, UMP-45S1 and F-MAS G1 aimed at the top of the front
+    sight's hood / the carry handle, the post's tip 0.37 / 1.02 / ~1 cm lower (the post sits in the hood ring). Their aim
+    points: f2000 E2 (0, 0, 2.11), ump45 E2 (-0.17, 0, 2.72) (make_vm_weapon.py: a tuple in sight[4] = the front point),
+    famas 3.28 cm below the handle's top (was 2.25). weapons.txt ADS offsets: f2000 0.00,0.28 (was 0.01,-0.09), ump45
+    0.01,-1.41 (was -2.43), famas 0.03,-0.37 (was -1.40). (The MP5 / MP5K's rear drum hides their front sight as aimed: the
+    gun's pitch, which an offset cannot change - not reported, left.)
+  - AK47 "white square in the middle": IS_AK47_E1_U's two Dot.dds quads (in the rear aperture's centre) have no texture in
+    the install; sight_tex fell back to B_D.dds, an opaque body picture, drawn additive. drop_missing_glow leaves out a
+    glow quad (additive class) whose texture is not found - the PC samples black there, which adds nothing.
+  - M99D "slight delay before being able to shoot" after the bolt: the 22.5 rpm read off the armory's bars (M99D, MM200,
+    CM2010, SEBURO SR) is longer than fire + bolt clip (1.85-2.5 s against 2.67 s); after a reload or a swap there was no
+    wait. main.c: a bolt gun's next shot is ready when its bolt clip ends (fire_cd = min(60 / rpm, bolt start + bolt length)).
+  - MM200 "animation error during the cocking" (a long sleeve across the screen after each shot) and STA-12S "black texture
+    under gun when finishing reload": the right forearm (Bip01_R_ForeTwist, at the elbow; the arms' model has no Forearm
+    bone) pointed 56-120 deg away from its hand in the M200 set's fire (MM200, M99D, CM2010), the sniper idles borrowed onto
+    other rigs (CM2010, SA50, SEBURO SR, SEO90, SRV-97, WS2088), the USS 12's clips, a few reloads (C-26A, F2020, UMP-45S1,
+    SEBURO MG, STA-12S's reload end, the pistols) and 32 deg in the climb every gun shares - the forearm's skin stretched to
+    the hand (arm triangles up to 38 cm against 4.3 in the idle; 45 deg off leaves the wrist 16 cm from the hand).
+    make_vm_weapon.py twist_fix: where a forearm is more than 10 deg off the line to its hand (the guns' own idles: 0), the
+    smallest turn puts it on it; clips that were right are unchanged byte for byte. MM200 fire: longest arm edge 36.0 ->
+    5.3 cm; STA-12S reload end 21.2 -> 6.6; the climb 13.0 -> 6.7. (The rig's Forearm -> Hand is 21.5 cm in every frame of
+    every clip: the hands are where the clips put them, only the ForeTwist - a child of the upper arm - lags.)
+  - The data builder's vmvis (tools/lod/vmvis.c, the light first-person meshes) no longer compiled: model.h includes
+    psp2/kernel/dmac.h since b138 and uses GL_OUT_OF_MEMORY / GL_COMPRESSED_RGB_S3TC_DXT1_EXT since b133-b138, which the
+    tool's vitaGL stand-in (tools/weapons/sgl) has not. model.h takes the include only for __vita__ (the Vita and the host
+    game) and maps sceDmacMemcpy to memcpy otherwise; sgl/vitaGL.h has the two constants and glGetError. ctools.py
+    build-all builds every tool again (cc and mingw-w64).
+  - KSG-G1 "aim down sight weird recoil": the KSG set has no fire_zoom; its hip fire_base from the aimed pose took the gun
+    off the screen (body centre 705 px off at 960x544). Aimed: the UTS15 (STA-12S2, the KSG's rig plus two covers)
+    fire_zoom, re-seated (138 px, the STA-12S2's own 119).
+  - KRIS-SV "does not have proper running animation": the borrowed M4A1 sprint held the M4's handguard - the left hand
+    9.4 cm off the KRISS's front grip and jumping there at the sprint's start / end. make_vm_weapon.py lik_force=('sprint',):
+    the left-hand IK keeps it on the grip (0.0 cm).
+  - SEO90 "scope has texture error" (a speckled blue ring): the same scope picture as every sniper (81c95020...); its video
+    was recorded at the end of the #14 session (the SEO90 the last gun tried, graphics memory nearly gone) - left to #14's fix.
+
+## b143 (2026-12-10): Discord reports on 1.1
+- Combat Training "Hip Firing" (destroy 5 targets: "the counter moves up when you shoot the first 3 ... then it resets to 0
+  as the last two load"): the program shows a step's target groups one after another and tut_group_off sets a cleared group
+  to RG_OFF, which took its targets out of tut_group_dead's count - 3 of 5, then 0 of 5, never done. Precision Firing, the
+  secondary and the sniper steps had the same flaw. tutorial.h TU.grp_base keeps the cleared groups' count (added at the
+  switch, cleared at the step's start). Host TUTPROG=2 plain, 12000 frames: all 12 Combat steps done, then programs 3 and 4
+  (with b142's tutorial.h it stopped at step 3).
+- "Bots are too dumb even on veteran (4-0 in Elimination)": OPTIONS / room BOTS (EASY .. VETERAN, cfg.bot_skill, sent to the
+  room) was stored and shown but read by no bot code - every level played as one. bots.h bot_level (main.c sets it from
+  cfg.bot_skill at each match start) scales the reaction time (x1.5 / 1 / 0.7 / 0.45), the hit chance at the player (x0.7 /
+  1 / 1.3 / 1.6, capped 0.85), how fast the aim settles (x0.8 / 1 / 1.4 / 2) and the pauses between bursts (x1.3 / 1 / 0.8 /
+  0.6). NORMAL is the old behaviour exactly (the same random draws); bot against bot is unchanged. Test switch botlevel.txt =
+  0..3 (host BOTLEVEL=), every map of the tour and every match. The TOUR line now shows the shots at the player ("N at
+  you", bots.h bot_pshots). Host, Urban Elimination + Port, 12000 frames: EASY 0 hits of 21 shots at you, NORMAL 0 of 22,
+  HARD 7 of 29, VETERAN 7 of 46 (and more shots at you: the bots open fire sooner).
+- "The new data is 5 GB, the old was 800 MB": the builder's work folder (the unpacked PC game) is several GB; only the
+  gitsfa folder (~860 MB) goes on the Vita. build_data.py's last lines and Build GITS data.bat say so now.
+- b142 Vita pass (results\b142-3): clean, 59.7 fps average; run without the nocanary marker, so the texture verification
+  added 4-6 s to every load and the tour stopped at its time limit after 13 maps (not a b142 change).
+
 ## Release 1.1 prepared (2026-12-05)
 - README: "version 1.1 (build 136)", the new options (pick up any gun, gyro / flick stick, buttons, name, driving your
   Tachikoma, anti-aliasing), "Updating from 1.0: make the data again" (the fixes in the data: .gclip walls, vm_mpx reloads,

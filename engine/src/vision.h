@@ -76,7 +76,7 @@ static const float VIS_SYNC_FILL[3] = { 0.92f, 0.95f, 1.00f };   // SkillSync-li
 static const float VIS_SYNC_EDGE[3] = { 0.55f, 0.62f, 0.70f };
 static const float VIS_LINE_PX = 1.7f, VIS_GLOW_PX = 2.8f;        // shell widths in Vita pixels (footage 2-3 px at 720p)
 static const float VIS_PULL = 15.0f;                              // cm toward the eye: visible surfaces fail the GREATER test
-enum { VIS_HOLO, VIS_XRAY_LINE, VIS_XRAY_FILL };
+enum { VIS_HOLO, VIS_XRAY_LINE, VIS_XRAY_FILL, VIS_XRAY_RING };   // (b140: VIS_XRAY_RING - the line without the inner fill, a big model's self-cover kept out)
 
 // ---- shaders: the model shader's skinning (MD_VS) + rim, pattern coordinates and a screen-space shell extrusion
 static const char *VIS_VS =
@@ -489,11 +489,12 @@ static void vis_draw_look(const VisObj *o, int n, const float *VP, const float *
 // shell pass = the extruded ring outside the body where hidden. ref: even, unique per object this frame (0x80..0xFE):
 // the body writes ref, the shells test (stencil & 0xFE) != ref and write ref | 1, so every ring pixel is drawn once.
 // o[0..n-1]: the parts of one object (a character and the weapon in its hand)
+static float vis_pull_cur = VIS_PULL;   // b140: the pull of the next vis_xray_line (vis_model's VIS_XRAY_RING sets a big model's)
 static void vis_xray_line(const VisObj *o, int n, const float *VP, const float *cam, const float *line, const float *inner, float a, int ref) {
 	VisLook L; memset(&L, 0, sizeof(L));
 	glEnable(GL_STENCIL_TEST); glDepthMask(GL_FALSE); glDisable(GL_CULL_FACE); vis_blend_premul(); glDepthFunc(GL_GREATER);
 	glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE); glStencilFunc(GL_ALWAYS, ref, 0xFF);
-	for (int k = 0; k < 3; k++) L.rim[k] = inner[k] * a; L.prm[3] = 1; L.infl[1] = VIS_PULL; L.pscl[0] = 1;
+	for (int k = 0; k < 3; k++) L.rim[k] = inner[k] * a; L.prm[3] = 1; L.infl[1] = vis_pull_cur; L.pscl[0] = 1;
 	vis_draw_look(o, n, VP, cam, &L);
 	glStencilFunc(GL_NOTEQUAL, ref | 1, 0xFE);   // the ring: outside the body (ref), once per pixel (writes ref | 1)
 	memset(L.rim, 0, sizeof(L.rim)); for (int k = 0; k < 3; k++) L.col[k] = line[k] * a; L.infl[0] = VIS_LINE_PX;
@@ -875,6 +876,13 @@ static void vis_model(const Model *M, const SkinCache *sc, const float *VP, cons
 	VisObj o; memset(&o, 0, sizeof(o)); o.M = M; o.pal = pal; o.sc = sc; o.Mw = Mw; if (!md_gpu_skin) o.skv = model_skin_get(M, P, 0, 1 << 30, 0);   // (b35: every model CPU-skinned unless the GPU path is verified)
 	int ref = vis_obj_ref; vis_obj_ref = vis_obj_ref >= 0xFC ? 0xC0 : vis_obj_ref + 2;
 	if (mode == VIS_XRAY_LINE) { float in[3] = { col[0] * 0.25f, col[1] * 0.25f, col[2] * 0.25f }; vis_xray_line(&o, 1, VP, cam, col, in, a, ref); return; }
+	// b140 (the user: the Tachikomas "heavily outlined" on the Vita, not in the footage): the ally Think Tank's x-ray outline.
+	// VIS_XRAY_LINE marks the body where it fails the depth test (GREATER) with an inner fresnel fill, the surfaces pulled 15 cm
+	// toward the eye so that the visible ones fail: right for an operator (~25 cm deep), but the tank is metres deep - every
+	// back face of the tank in plain view lay behind its own front and passed, so its whole silhouette and every edge inside it
+	// glowed teal all match long. Here: no inner fill, and a 3 m pull (the tank's depth): the line comes only where the tank
+	// is behind something at least that far in front of it - a wall it is hiding behind, not its own legs.
+	if (mode == VIS_XRAY_RING) { const float in[3] = { 0, 0, 0 }; vis_pull_cur = 300.0f; vis_xray_line(&o, 1, VP, cam, col, in, a, ref); vis_pull_cur = VIS_PULL; return; }
 	if (mode == VIS_XRAY_FILL) { float e[3] = { col[0] * 0.6f, col[1] * 0.6f, col[2] * 0.6f }; vis_xray_fill(&o, 1, VP, cam, col, e, a, ref, vis_now); return; }
 	VisLook L; memset(&L, 0, sizeof(L));
 	for (int k = 0; k < 3; k++) { L.col[k] = col[k] * 0.22f * a; L.rim[k] = col[k] * 0.95f * a; } L.col[3] = 0.18f * a; L.rim[3] = 0.55f * a;

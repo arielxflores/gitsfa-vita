@@ -161,12 +161,12 @@ CFG={
    clips=own(AR,'M4A1',reload=(0,[('M4A1','reload_fast'),('M4A1','reload_fast',57)]),reload_empty=(0,[('M4A1','reload_base'),('M4A1','reload_base',57)]))),
  'f2000':dict(rig=14,fam='F2000',dir='AR_F2000',body='F2000_Body.nif',
    parts=[('Magazine/AR_F2000/1st/F2000_MA.nif','wea_ma','F2000_Magazine')],
-   sight=('iron','IS_F2000','IS_F2000_E1_U.nif','IS_F2000_E2_U.nif',None),
+   sight=('iron','IS_F2000','IS_F2000_E1_U.nif','IS_F2000_E2_U.nif',(0.0,0.0,2.11)),   # b142 (GitHub #13, "F2020 ... misaligned iron sight"): the post's tip in its hood (E2 space), not the hood's top (2.48)
    clips=own(AR,'F2000',jump=(0,[('M4A1','jump_up_base_M4_39ec8d98',22)]),fire=(0,[('F2000','fire_base')]),fire_ads=(0,[('F2000','fire_zoom')]),reload=(0,[('F2000','reload_fast')]),
              reload_empty=(0,[('F2000','reload_base')]),draw=(0,[('F2000','swap_end')]))),
  'famas':dict(rig=19,fam='FAMAS',dir='AR_FAMAS',body='FAMAS_Body.nif',
    parts=[('Magazine/AR_FAMAS/1st/FAMAS_MA.nif','wea_ma','FAMAS_Magazine')],
-   sight=('builtin',2.25),   # the carry handle's own sights (the body has no E1 / E2 nodes)
+   sight=('builtin',3.28),   # the carry handle's own sights (the body has no E1 / E2 nodes); b142 (GitHub #13, "F-MAS G1 has misaligned iron sight"): 3.28 cm below the handle's top (was 2.25) puts the front post's tip on the view axis in the aimed idle (vm/ads_check.py)
    clips=own(AR,'FAMAS',fire=(0,[('FAMAS','Fire_base')]),fire_ads=(0,[('FAMAS','Fire_Zoom')]),reload=(0,[('FAMAS','Reload_fast')]),
              reload_empty=(0,[('FAMAS','Reload_base')]),draw=(0,[('FAMAS','Swap_End_base')]))),
  'x95r':dict(rig=35,fam='X95R',dir='AR_X95_R',body='X95_R_Body.nif',
@@ -224,7 +224,7 @@ CFG={
              sprint=(1,[('PP2000','sprint_base')]),land=(0,[('PP2000','land1'),('M4A1','land_base')]))),
  'ump45':dict(rig=24,fam='UMP45',dir='SM_UMP45',body='UMP45_body.nif',skip=('sticker',),   # (b105: the body's 'sticker' patch - the PC's weapon-sticker decal, 12 vertices - sits 20 cm ABOVE this gun in the file: it showed over the gun in INSPECT; on the other guns it lies on the receiver)
    parts=[('Magazine/SM_UMP45/1st/UMP45_MA.nif','wea_ma','UMP45_Magazine')],
-   sight=('iron','IS_UMP45','IS_UMP45_E1_U.nif','IS_UMP45_E2_U.nif',None),
+   sight=('iron','IS_UMP45','IS_UMP45_E1_U.nif','IS_UMP45_E2_U.nif',(-0.17,0.0,2.72)),   # b142 (GitHub #13, "UMP-45S1 ... misaligned"): the post's tip (its glowing insert under it), not the hood's top (3.74)
    clips=own(AR,'UMP45',jump=(0,[('M4A1','jump_up_base_M4_39ec8d98',22)]),fire=(0,[('UMP45','fire_base')]),fire_ads=(0,[('UMP45','fire_zoom')]),reload=(0,[('UMP45','reload_fast')]),reload_empty=(0,[('UMP45','reload_base')]),draw=(0,[('UMP45','swap_end')]))),
  'mp5':dict(rig=1,fam='MP5',dir='SM_MP5',body='MP5_Body.nif',   # (MP5 clips have the left hand on the handguard as the M4A1 set, not on the KRISS grip)
    parts=[('Magazine/SM_MP5/1st/MP5_MA.nif','wea_ma','MP5_Magazine'),('Barrel/SM_MP5/1st/MP5_BA.nif','wea_ba','Grip')],
@@ -235,7 +235,8 @@ CFG={
   
    parts=[('Magazine/SM_KRISS/1st/KRISS_MA.nif','wea_ma','Kriss_Magazine'),('Barrel/SM_KRISS/1st/KRISS_BA.nif','wea_ba','Grip')],
    sight=('scope','DIOTECH660','Dot'),
-   clips=own(SMG,'Kriss',fire=(0,[('Kriss','fire_Grip')]),ads_idle=(1,[('Kriss','stand_zoom_Gri')]),draw=(0,[('Kriss','swap_end_Grip')]))),   # KRISS: the '_Grip' variants hold its front grip
+   clips=own(SMG,'Kriss',fire=(0,[('Kriss','fire_Grip')]),ads_idle=(1,[('Kriss','stand_zoom_Gri')]),draw=(0,[('Kriss','swap_end_Grip')])),   # KRISS: the '_Grip' variants hold its front grip
+   lik_force=('sprint',)),   # b142 (GitHub #13: "KRIS-SV does not have proper running animation"): the borrowed M4A1 sprint held the M4's handguard - the left hand 10 cm off the KRISS's front grip, jumping there and back at the sprint's start and end; now on the grip all through
  'l118':dict(rig=3,fam='L118A',dir='SR_L118',body='L118A_Body.nif',
    parts=[('Magazine/SR_L118/1st/L118A_MA.nif','wea_ma','L118A_Magazine'),('Barrel/SR_L118/1st/L118A_BA.nif','wea_ba','Grip')],
    sight=('scope','RIFLESCOPE','R_SC_CROSS'),skip=('BODY_HIDE',),overlay='ScopeSight/RIFLESCOPE/1st/R_SC_CROSS.dds',
@@ -390,9 +391,12 @@ CFG.update(
 # b97: the shotguns of the user's shotgun video (v2.0 armory). KSG-G1 and STA-12S2 (the UTS-15: the KSG's bones plus its two
 # loading-port covers) pump and load shell by shell as the 870-ICS (ReloadStart / Reload / ReloadEnd; the STA's second tube: Reload_Right);
 # USS 12 (USAS-12) is semi-automatic with a box magazine. The video shows the ring rear sight and post (IS_M4) on all three.
+# b142 (GitHub #13: "KSG-G1 aim down sight weird recoil animation"): the KSG set has no aimed fire clip; its hip fire_base played
+# from the aimed pose took the gun out of the sight (the screen showed no gun for ~0.3 s). Aimed: the STA-12S2's (UTS15, the
+# KSG's bones plus its port covers) fire_zoom, its pump stroke kept at the eye.
 CFG.update(
  ksg=dict(rig=42,fam='KSG',dir='SG_KSG',body='KSG_Body.nif',parts=[],sight=('iron','IS_M4','IS_M4_E1_U.nif','IS_M4_E2_U.nif','Dot'),muzzle='Fire',
-   clips=own(AR,'KSG',jump=(0,[('M4A1','jump_up_base_M4_39ec8d98',22)]),fire=(0,[('KSG','fire_base')]),fire_ads=(0,[('KSG','fire_base')]),reload=None,reload_empty=None,
+   clips=own(AR,'KSG',jump=(0,[('M4A1','jump_up_base_M4_39ec8d98',22)]),fire=(0,[('KSG','fire_base')]),fire_ads=(0,[('UTS15','fire_zoom'),('KSG','fire_base')]),reload=None,reload_empty=None,
              reload_start=(0,[('KSG','ReloadStart')]),reload_loop=(0,[('KSG','Reload_base')]),reload_end=(0,[('KSG','ReloadEnd')]),draw=(0,[('KSG','swap_end')]))),
  sta12=dict(rig=51,fam='UTS15',dir='SG_UTS15',body='UTS15_Body.nif',parts=[],park=('KSG_bullet',(-0.1,-20.7,5.6),('reload_start','reload_loop','reload_end')),   # (b109: into the bolt, rig space cm)
    sight=('iron','IS_M4','IS_M4_E1_U.nif','IS_M4_E2_U.nif','Dot'),muzzle='Fire',
@@ -513,6 +517,40 @@ def black_tex(path):
     if not os.path.exists(o):
         a=np.asarray(Image.open(path).convert('RGBA')).copy();a[...,:3]=0;Image.fromarray(a).save(o)
     return o
+TWIST_MAX=10.0
+def twist_fix(fr,RN,name):
+    """b142 (GitHub #13: "MM200 ... there's an animation error during the cocking" - a long sleeve across the screen after each
+    shot): the forearm (Bip01_*_ForeTwist: at the elbow, its x axis along the forearm; the arms' model has no Forearm bone)
+    must point at its hand. In some clips it does not - the M200 set's fire 75-89 deg off (MM200, M99D, CM2010, ...), the
+    sniper idles borrowed onto other rigs, a few reloads, the shared climb 32 deg - so the forearm's skin is pulled across to
+    where the hand is (the forearm is 21.5 cm: 45 deg off leaves the wrist 16 cm from the hand). Where it is more than TWIST_MAX
+    off (the guns' own idles: 0), it is turned (the smallest turn) onto the line to the hand; the clips that were right are
+    not touched (byte for byte the same)."""
+    import vmw as _v
+    sides=[(RN.index('Bip01_%s_ForeTwist'%sd),RN.index('Bip01_%s_Hand'%sd)) for sd in 'LR' if 'Bip01_%s_ForeTwist'%sd in RN and 'Bip01_%s_Hand'%sd in RN]
+    out=[];n=0;worst=0.0
+    for P,W in fr:
+        Wn=None
+        for iT,iH in sides:
+            R=qmat(W[iT]);d=np.asarray(P[iH],float)-np.asarray(P[iT],float);l=np.linalg.norm(d)
+            if l<1e-3: continue
+            a=float(np.degrees(np.arccos(np.clip(R[:,0]@(d/l),-1,1))))
+            if a>TWIST_MAX:
+                if Wn is None: Wn=np.array(W,float).copy()
+                Wn[iT]=mat2q(_v._rot_between(R[:,0],d)@R);n+=1;worst=max(worst,a)
+        out.append((P,W if Wn is None else Wn))
+    if n: print('   forearm: %s - %d forearm pose(s) turned onto the hand (up to %.0f deg off, b142)'%(name,n,worst))
+    return out
+def drop_missing_glow(ms,dirs,what):
+    """b142 (GitHub #13, "AK47 ... has a white square in the middle"): a glow quad (Dot / glow / blur: drawn additive) whose texture
+    is not in the install - IS_AK47_E1_U's two 'Dot.dds' quads, in the middle of the rear aperture - took B_D.dds, the body's
+    opaque picture, and drew a bright square. On the PC a missing texture samples black, which adds nothing: left out."""
+    keep=[]
+    for m in ms:
+        t=m['tex'] or ''
+        if sight_blend(t)==2 and not find_tex(t,dirs): print('sight: %s: %s is not in the install - its glow quad left out (b142)'%(what,t),file=sys.stderr);continue
+        keep.append(m)
+    return keep
 def sight_tex(t,dirs):
     if (t or '').lower().startswith('lensglass:'): return lens_glass_tex(t.split(':',1)[1])
     p=find_tex(t,dirs) or B_D
@@ -668,7 +706,7 @@ def build(short):
     sight=cfg['sight'];aim=None;info['sight']=sight[0] if sight else 'none';lensatt={};rear_pt=None
     addl=sight_blend
     if sight and sight[0]=='scope':
-        sd=SS+sight[1]+'/1st/';ms=[m for m in static_meshes(sd+sight[1]+'.nif') if not (m['tex'] or '').lower().startswith('dot_blur')]
+        sd=SS+sight[1]+'/1st/';ms=drop_missing_glow([m for m in static_meshes(sd+sight[1]+'.nif') if not (m['tex'] or '').lower().startswith('dot_blur')],[sd]+TEXD,sight[1])
         ret=[m for m in ms if (m['tex'] or '').lower().startswith(sight[2].lower())][0]['P'].mean(0)
         lens=[m for m in ms if (m['tex'] or '').lower().startswith(('lens_01','lens_02'))]
         if lens:   # a tube sight (scope / tube red dot): open the optical path when aiming
@@ -686,12 +724,13 @@ def build(short):
         for k,(f,node) in enumerate(((sight[2],'E1'),(sight[3],'E2'))):
             if f is None:   # (b89: a one-piece sight on E1: sight[4] = its aim point in the E1 node's space)
                 aim=(gW('E1')@np.r_[np.array(sight[4],float),1.0])[:3];continue
-            ms=static_meshes(sd+f);rigid(b,ms,gW(node),'Grip',iGi,lambda t:sight_tex(t,[sd]+TEXD),addl)
+            ms=drop_missing_glow(static_meshes(sd+f),[sd]+TEXD,f);rigid(b,ms,gW(node),'Grip',iGi,lambda t:sight_tex(t,[sd]+TEXD),addl)
             if k==0:   # b132 (GitHub #8, "the AK47 iron sight seems a bit off"): the rear notch = the highest vertex on the centre line of the rear part (its V or U notch bottom), for the sight-line check below
                 P=np.concatenate([m['P'] for m in ms if not addl(m['tex'])]);c=P[np.abs(P[:,1])<0.15]
                 if len(c): rear_pt=(gW(node)@np.r_[c[np.argmax(c[:,2])],1.0])[:3]
             if k==1:
-                if sight[4]: front=[m for m in ms if (m['tex'] or '').lower().startswith(sight[4].lower())][0]['P'].mean(0)
+                if isinstance(sight[4],tuple): front=np.array(sight[4],float)   # b142: the front post's tip given (E2 space)
+                elif sight[4]: front=[m for m in ms if (m['tex'] or '').lower().startswith(sight[4].lower())][0]['P'].mean(0)
                 else:   # front post tip: highest vertex near the centre line
                     P=np.concatenate([m['P'] for m in ms if not addl(m['tex'])]);c=P[np.abs(P[:,1])<0.35];front=c[np.argmax(c[:,2])]
                 aim=(gW(node)@np.r_[front,1.0])[:3]
@@ -758,7 +797,7 @@ def build(short):
         if max(dev)<0.5: return fr,None
         still=max(max(ang((qmat(fr[0][1][rig['parent'][i]]).T@qmat(fr[0][1][i])).T@(qmat(W[rig['parent'][i]]).T@qmat(W[i]))) for P,W in fr) for i in LARM)<0.5
         dv0=[np.linalg.norm(lrel(P,W)[0]-LREF0[0]) for P,W in fr] if LREF0 else dev   # (b116 lhand_shift: "holds the gun" is judged against the borrowed idle's own hold)
-        if not (still or (max(dv0)-min(dv0)<2.0 and max(dv0)<6.0)): return fr,None   # (the hand leaves the gun: reloads, draws, one-handed sprints)
+        if not (still or (max(dv0)-min(dv0)<2.0 and max(dv0)<6.0)) and name not in cfg.get('lik_force',()): return fr,None   # (the hand leaves the gun: reloads, draws, one-handed sprints; b142 lik_force: clips that keep it on this gun anyway)
         out=[];gap=0
         for P,W in fr:
             R_=qmat(W[iTB]);P2,W2,g=lhand_ik(P,W,rig['parent'],RN,P[iTB]+R_@LREF[0],R_@LREF[1]);out.append((P2,W2));gap=max(gap,g)
@@ -819,6 +858,7 @@ def build(short):
         fr,lk=lfix(fr) if name not in NO_LIK else (fr,None)
         if name in cfg.get('clip_off',{}):   # a borrowed pose moved for this gun's size (rig space, cm, z up)
             o_=np.array(cfg['clip_off'][name],float);fr=[(P+o_,W) for P,W in fr]
+        fr=twist_fix(fr,RN,name)
         b.bake(name,fr,loop,RC,np.array(cfg.get('cam',CAM),float));baked[name]=fr
         LASTFR[name]=(fr,loop,RN,np.array(cfg.get('cam',CAM),float))   # (b105: for vm/reclip.py)
         info['clips'][name]=dict(src=p[5:],nf=len(fr),loop=loop,regrip=bool(rg),foreign=bool(foreign))
